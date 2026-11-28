@@ -58,6 +58,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.puzyr.bubble.BubbleService
+import app.puzyr.dict.Dictionary
+import app.puzyr.dict.Grammar
+import app.puzyr.store.Collector
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.puzyr.ocr.Ocr
 import app.puzyr.ocr.TextCleaner
 import app.puzyr.store.History
@@ -78,10 +83,19 @@ data class Reading(
     val ru: String,
     val translit: String,
     val translation: String?,
-    val words: List<Triple<String, String, String?>>, // kelime, okunuş, anlam
+    val words: List<WordInfo>,
     val confidence: Int,
     val fromCache: Boolean,
     val error: String? = null,
+)
+
+/** Kelime kartı: metindeki biçim → sözlük biçimi, okunuş, sade dilbilgisi, anlam. */
+data class WordInfo(
+    val form: String,
+    val translit: String,
+    val lemma: String?,      // vurgulu sözlük biçimi (найти)
+    val grammar: String?,    // "fiil · ben · gelecek zaman (-acak) · …"
+    val meaning: String?,
 )
 
 class CaptureActivity : ComponentActivity() {
@@ -100,6 +114,12 @@ class CaptureActivity : ComponentActivity() {
         setContent {
             AxonTheme { CaptureScreen(shot, onClose = { finish() }, speak = ::speak) }
         }
+    }
+
+    // Uygulama zaten açıkken baloncuğa yeniden dokunuldu: yeni ekran görüntüsüyle baştan aç
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        recreate()
     }
 
     private fun speak(text: String) {
@@ -127,6 +147,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
     var busy by remember { mutableStateOf<String?>(null) }
     var reading by remember { mutableStateOf<Reading?>(null) }
     var lang by remember { mutableStateOf(Translator.targetLang(ctx)) }
+    var parts by remember { mutableStateOf(Collector.parts(ctx)) }
 
     fun cropFromView(): Bitmap? {
         val s = start ?: return null
@@ -142,9 +163,12 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
         return Bitmap.createBitmap(shot, l, t, r - l, b - t)
     }
 
-    /** Metin elde → okunuş + çeviri + kelimeler. */
-    suspend fun explain(ru: String, conf: Int, hash: Long, fromCache: Boolean): Reading {
-        val translit = Translit.text(ru)
+    /** Metin elde → ё düzeltme + okunuş + çeviri + kelimeler (sözlük + dilbilgisi). */
+    suspend fun explain(text: String, conf: Int, hash: Long, fromCache: Boolean): Reading {
+        withContext(Dispatchers.IO) { runCatching { Dictionary.load(ctx) } }
+        // ё geri getir: sözlük kesin biliyorsa "еще" → "ещё"
+        val ru = Regex("[А-Яа-яЁё]+").replace(text) { Dictionary.restoreYo(it.value, Dictionary.lookup(it.value)) }
+        val translit = Translit.text(ru) { Dictionary.stressOf(Dictionary.lookup(it)) }
         val translation = runCatching {
             History.findTranslation(ctx, ru, lang) ?: run {
                 busy = "Çevriliyor…"
@@ -153,13 +177,30 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
         }
         val words = TextCleaner.words(ru).map { it.lowercase() }.distinct().take(40)
         val glosses = words.map { w ->
-            val g = History.findWord(ctx, w, lang) ?: runCatching { Translator.translate(w, lang) }.getOrNull()
-            Triple(w, Translit.word(w), g)
+            val a = Dictionary.lookup(w)
+            val first = a.firstOrNull()
+            val lemmaBare = first?.lemma?.bare
+            val key = lemmaBare ?: w
+            val meaning = History.findWord(ctx, key, lang)
+                ?: (if (lang == "en") first?.lemma?.en?.substringBefore(';')?.takeIf { it.isNotBlank() } else null)
+                ?: runCatching { Translator.translate(key, lang) }.getOrNull()
+            WordInfo(
+                form = w,
+                translit = Translit.word(w, Dictionary.stressOf(a)),
+                lemma = first?.lemma?.takeIf { it.bare != w || first.tag != "lemma" }?.accented
+                    ?.let { acc -> Translit.word(acc.replace("'", ""), acc.indexOf('\'') - 1).let { "${acc.replace("'", "")} · $it" } },
+                grammar = a.map { Grammar.explain(it) }.filter { it.isNotBlank() }.distinct().take(2)
+                    .joinToString("\n").ifBlank { null },
+                meaning = meaning,
+            )
         }
         val entry = History.findByImage(ctx, hash)?.takeIf { it.ru == ru }
             ?: History.Entry(System.currentTimeMillis(), hash, ru, conf).also { History.add(ctx, it) }
         translation.getOrNull()?.let { entry.translations[lang] = it }
-        glosses.forEach { (w, _, g) -> if (g != null) entry.words["$w|$lang"] = g }
+        glosses.forEach { g ->
+            val k = Dictionary.lookup(g.form).firstOrNull()?.lemma?.bare ?: g.form
+            if (g.meaning != null) entry.words["$k|$lang"] = g.meaning
+        }
         runCatching { History.save(ctx) }
         return Reading(
             ru, translit, translation.getOrNull(), glosses, conf, fromCache,
@@ -246,11 +287,26 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                     .navigationBarsPadding(),
             ) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Axon.Trait))
-                if (busy != null || reading != null) {
+                if (busy != null || reading != null || parts.isNotEmpty()) {
                     Column(
                         Modifier.fillMaxWidth().heightIn(max = maxPanel).verticalScroll(rememberScrollState())
                             .padding(horizontal = 20.dp, vertical = 16.dp),
                     ) {
+                        if (parts.isNotEmpty() && busy == null) {
+                            CollectedPanel(
+                                parts,
+                                onMove = { i, d -> parts = Collector.move(ctx, i, d) },
+                                onRemove = { i -> parts = Collector.remove(ctx, i) },
+                                onTranslate = {
+                                    val text = Collector.joined(parts)
+                                    val img = selection?.first ?: shot
+                                    selection = img to false
+                                    process(img, false, text)
+                                },
+                                onClear = { Collector.clear(ctx); parts = emptyList() },
+                            )
+                            if (reading != null) { Spacer(Modifier.height(18.dp)); Hairline(); Spacer(Modifier.height(16.dp)) }
+                        }
                         busy?.let {
                             Text(it, style = MaterialTheme.typography.bodyMedium, color = Axon.Cendre)
                             Spacer(Modifier.height(10.dp))
@@ -261,6 +317,13 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                                 r, lang,
                                 onLang = { lang = it; Translator.setTargetLang(ctx, it) },
                                 onRetranslate = { text -> selection?.let { process(it.first, it.second, text) } },
+                                onCollect = { text ->
+                                    if (text.isNotBlank()) {
+                                        parts = Collector.add(ctx, text, selection?.first)
+                                        reading = null
+                                        Toast.makeText(ctx, "${parts.size}. parça saklandı. Sonraki sayfada baloncuğa dokun.", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
                                 speak = speak,
                             )
                         }
@@ -292,6 +355,7 @@ private fun ResultPanel(
     lang: String,
     onLang: (String) -> Unit,
     onRetranslate: (String) -> Unit,
+    onCollect: (String) -> Unit,
     speak: (String) -> Unit,
 ) {
     var edited by remember(r.ru) { mutableStateOf(r.ru) }
@@ -353,24 +417,86 @@ private fun ResultPanel(
         Spacer(Modifier.height(18.dp))
         Label("Kelimeler")
         Spacer(Modifier.height(4.dp))
-        r.words.forEachIndexed { i, (w, tr, g) ->
+        r.words.forEachIndexed { i, w ->
             if (i > 0) Hairline()
-            Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(w, style = t.bodyMedium, color = Axon.Encre)
-                    Text(tr, style = t.bodySmall, color = Axon.Cendre)
+            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(w.form, style = t.bodyMedium, color = Axon.Encre)
+                        Text(w.translit, style = t.bodySmall, color = Axon.Cendre)
+                    }
+                    Text(w.meaning ?: "—", style = t.bodyMedium, color = Axon.Encre, modifier = Modifier.weight(1f))
                 }
-                Text(g ?: "—", style = t.bodyMedium, color = Axon.Encre, modifier = Modifier.weight(1f))
+                w.lemma?.let { Text("sözlükte: $it", style = t.bodySmall, color = Axon.Halo) }
+                w.grammar?.let { Text(it, style = t.bodySmall, color = Axon.Cendre) }
             }
         }
     }
 
     Spacer(Modifier.height(16.dp))
+    GhostButton("Biriktir · cümle sonraki sayfada devam ediyor", onClick = { onCollect(edited.trim()) }, modifier = Modifier.fillMaxWidth())
+    Spacer(Modifier.height(12.dp))
     Text(
-        "Sözlük biçimi, dilbilgisi ve deyim notları sonraki güncellemelerde.",
+        "Sözlük: OpenRussian.org (CC BY-SA). Deyim notları sonraki güncellemelerde.",
         style = t.bodySmall, color = Axon.Cendre,
     )
 }
+
+/** Biriktirilen parçalar: ①②③ sırası, önizleme, yukarı/aşağı, sil, birlikte çevir. */
+@Composable
+private fun CollectedPanel(
+    parts: List<Collector.Part>,
+    onMove: (Int, Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onTranslate: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val t = MaterialTheme.typography
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Label("Biriken parçalar · ${parts.size}", Modifier.weight(1f))
+        Text(
+            "Temizle", style = t.labelMedium, color = Axon.Cendre,
+            modifier = Modifier.clickable(onClick = onClear).padding(horizontal = 4.dp, vertical = 4.dp),
+        )
+    }
+    Spacer(Modifier.height(6.dp))
+    parts.forEachIndexed { i, p ->
+        if (i > 0) Hairline()
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(circled(i + 1), style = t.titleMedium, color = Axon.Halo)
+            val thumb = remember(p.thumb) { p.thumb?.let { BitmapFactory.decodeFile(it) } }
+            thumb?.let {
+                Image(
+                    it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.width(44.dp).height(44.dp).border(1.dp, Axon.Trait),
+                )
+            }
+            Text(p.ru, style = t.bodySmall, color = Axon.Encre, maxLines = 3, modifier = Modifier.weight(1f))
+            Column {
+                SmallAction("↑", enabled = i > 0) { onMove(i, -1) }
+                SmallAction("↓", enabled = i < parts.size - 1) { onMove(i, 1) }
+            }
+            SmallAction("✕", enabled = true) { onRemove(i) }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    PrimaryButton("Birlikte çevir", onClick = onTranslate, enabled = parts.isNotEmpty(), modifier = Modifier.fillMaxWidth())
+}
+
+@Composable
+private fun SmallAction(s: String, enabled: Boolean, onClick: () -> Unit) {
+    Text(
+        s, style = MaterialTheme.typography.titleMedium,
+        color = if (enabled) Axon.Encre else Axon.Trait,
+        modifier = Modifier.clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
+private fun circled(n: Int): String = if (n in 1..20) ('①'.code + n - 1).toChar().toString() else "($n)"
 
 @Composable
 private fun Label(text: String, modifier: Modifier = Modifier) {

@@ -66,3 +66,10 @@ argo, kültürel, ses efekti) · kelime kartları · sesli okuma (telefonun Rus�
 - **Küçük LLM'ler** (MediaPipe LLM Inference / LiteRT-LM veya llama.cpp): Gemma 3n E2B/E4B, Qwen2.5 1.5B/3B, Llama 3.2 1B/3B, Phi-3.5 mini. Not, deyim ve dilbilgisi açıklaması için; 12 GB RAM yeter.
 - **Morfoloji** (yapay zeka değil): OpenCorpora sözlüğü (pymorphy tarzı) → sözlük biçimi, hâl, zaman. 0.3'te.
 - Plan: çeviri ML Kit (+ en/fr için Bergamot), açıklama Qwen2.5 3B veya Gemma 3n, sözlük biçimi OpenCorpora.
+
+## 0.3 (sözlük + dilbilgisi + parça biriktirme)
+- Sözlük: OpenRussian.org verisi (CC BY-SA 4.0, github.com/Badestrand/russian-dictionary), `scripts/build-dict.ps1` ile
+  `assets/dict/forms.tsv` (sıralı, biçim → lemma/etiket/vurgu/ё) ve `lemmas.tsv`'ye çevrilir. Telefonda ikili arama, bellek dostu.
+- Her kelime: sözlük biçimi (найду → найти), sade dilbilgisi Türkçe eklerle (-i hâli, -de hâli, -acak…), vurgu, ё geri getirme (sadece kesinse).
+- Okunuş sözlük vurgusunu kullanır: akanye (о → a) ve vurgudan önceki е → i.
+- Parça biriktirme: sayfalara bölünmüş cümle için "Biriktir" → ①②③ önizlemeli liste, sırala/sil → "Birlikte çevir".

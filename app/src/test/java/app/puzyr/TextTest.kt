@@ -16,7 +16,7 @@ class TextTest {
         assertEquals("zdrAstvuyte", Translit.word("Здравствуйте"))
         assertEquals("yolka", Translit.word("ёлка").lowercase())
         assertEquals("dOm", Translit.word("дом"))
-        assertEquals("yeşçO", Translit.word("ещё"))
+        assertEquals("yişçO", Translit.word("ещё"))
         assertEquals("ştO tı dElaeş'?".length > 0, true)
         println(Translit.text("Что ты делаешь? Я не знаю."))
     }

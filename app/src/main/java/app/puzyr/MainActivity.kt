@@ -9,30 +9,31 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,28 +41,32 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.puzyr.bubble.BubbleService
+import app.puzyr.translate.Translator
+import app.puzyr.ui.Axon
+import app.puzyr.ui.AxonTheme
+import app.puzyr.ui.GhostButton
+import app.puzyr.ui.Hairline
+import app.puzyr.ui.PrimaryButton
 import app.puzyr.update.UpdateChecker
 import app.puzyr.update.UpdateInfo
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.DisposableEffect
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         super.onCreate(savedInstanceState)
         setContent {
-            val dark = isSystemInDarkTheme()
-            MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { HomeScreen() }
+            AxonTheme {
+                Column(Modifier.fillMaxSize().background(Axon.Vide).safeDrawingPadding()) { HomeScreen() }
             }
         }
     }
@@ -72,7 +77,6 @@ private fun HomeScreen() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // Ayarlardan dönünce izinleri yeniden kontrol etmek için
     var refresh by remember { mutableIntStateOf(0) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
@@ -94,6 +98,10 @@ private fun HomeScreen() {
     val installOk = remember(refresh) { ctx.packageManager.canRequestPackageInstalls() }
     var running by remember(refresh) { mutableStateOf(BubbleService.isRunning) }
 
+    // Çeviri dili ve modeller
+    var lang by remember { mutableStateOf(Translator.targetLang(ctx)) }
+    var models by remember { mutableStateOf<String?>(null) }
+
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
     val projectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == android.app.Activity.RESULT_OK && res.data != null) {
@@ -106,106 +114,160 @@ private fun HomeScreen() {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
+        Text("Puzyr", style = MaterialTheme.typography.headlineSmall, color = Axon.Encre)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Rusça çizgi roman okurken baloncuğa dokun, yazıyı seç.",
+            style = MaterialTheme.typography.bodyMedium, color = Axon.Cendre,
+        )
+        Text("Sürüm ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = Axon.Cendre)
+
         update?.let { info ->
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF2E7D32))) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Güncelleme var: ${info.version}", color = Color.White, fontWeight = FontWeight.Bold)
-                    if (info.notes.isNotBlank()) Text(info.notes.take(400), color = Color.White)
-                    val p = progress
-                    if (p != null) {
-                        LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                    } else {
-                        Button(onClick = {
-                            if (!installOk) {
-                                ctx.startActivity(
-                                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")),
-                                )
-                                return@Button
-                            }
-                            progress = 0f
-                            updateError = null
-                            scope.launch {
-                                runCatching { UpdateChecker.download(ctx, info) { progress = it } }
-                                    .onSuccess { UpdateChecker.install(ctx, it) }
-                                    .onFailure { updateError = "İndirme başarısız: ${it.message}" }
-                                progress = null
-                            }
-                        }) { Text(if (installOk) "Güncelle" else "Önce kurulum izni ver") }
-                    }
-                    updateError?.let { Text(it, color = Color.White) }
+            Spacer(Modifier.height(20.dp))
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Axon.Graphite, RoundedCornerShape(10.dp))
+                    .border(1.dp, Axon.Halo, RoundedCornerShape(10.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Güncelleme var · ${info.version}", style = MaterialTheme.typography.titleMedium, color = Axon.Halo)
+                if (info.notes.isNotBlank()) {
+                    Text(info.notes.take(500), style = MaterialTheme.typography.bodySmall, color = Axon.Encre)
                 }
+                val p = progress
+                if (p != null) {
+                    LinearProgressIndicator(
+                        progress = { p }, modifier = Modifier.fillMaxWidth(),
+                        color = Axon.Halo, trackColor = Axon.Trait,
+                    )
+                } else {
+                    PrimaryButton(if (installOk) "Güncelle" else "Kurulum izni ver", onClick = {
+                        if (!installOk) {
+                            ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
+                            return@PrimaryButton
+                        }
+                        progress = 0f
+                        updateError = null
+                        scope.launch {
+                            runCatching { UpdateChecker.download(ctx, info) { progress = it } }
+                                .onSuccess { UpdateChecker.install(ctx, it) }
+                                .onFailure { updateError = "İndirme başarısız: ${it.message}" }
+                            progress = null
+                        }
+                    }, modifier = Modifier.fillMaxWidth())
+                }
+                updateError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Axon.Cendre) }
             }
         }
 
-        Text("Puzyr", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-        Text("Rusça çizgi roman okurken ekrandaki baloncuğa dokun, yazıyı seç.")
-        Text("Sürüm ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
-
-        Text("Kurulum", style = MaterialTheme.typography.titleMedium)
-        PermissionRow(
-            "Diğer uygulamaların üzerinde göster",
-            "Baloncuğun ekranda durması için gerekli.",
-            overlayOk,
-        ) {
+        Section("Kurulum")
+        PermissionRow("Diğer uygulamaların üzerinde göster", "Baloncuğun ekranda durması için.", overlayOk) {
             ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
         }
-        PermissionRow("Bildirimler", "Baloncuk açıkken bildirim çubuğunda görünür.", notifOk) {
+        Hairline()
+        PermissionRow("Bildirimler", "Baloncuk açıkken bildirimde görünür.", notifOk) {
             if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        PermissionRow("Güncellemeleri kurma", "Havadan gelen güncellemeleri kurabilmek için.", installOk) {
+        Hairline()
+        PermissionRow("Güncellemeleri kurma", "Havadan gelen güncellemeler için.", installOk) {
             ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
         }
-        Card {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Xiaomi / Poco (HyperOS) için", fontWeight = FontWeight.Bold)
-                Text(
-                    "Uygulama ayarlarında \"Diğer izinler\" bölümünü aç ve şunları etkinleştir: " +
-                        "\"Arka planda çalışırken açılır pencereleri göster\" ve \"Otomatik başlatma\". " +
-                        "Pil tasarrufunu da \"Kısıtlama yok\" yap.",
-                )
-                OutlinedButton(onClick = {
-                    ctx.startActivity(
-                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")),
-                    )
-                }) { Text("Uygulama ayarlarını aç") }
-            }
+        Hairline()
+        Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Xiaomi / Poco (HyperOS)", style = MaterialTheme.typography.titleSmall, color = Axon.Encre)
+            Text(
+                "Uygulama ayarları › Diğer izinler: \"Arka planda açılır pencereler\" ve \"Otomatik başlatma\" açık olsun. " +
+                    "Pil tasarrufu: \"Kısıtlama yok\".",
+                style = MaterialTheme.typography.bodySmall, color = Axon.Cendre,
+            )
+            Spacer(Modifier.height(4.dp))
+            GhostButton("Uygulama ayarlarını aç", onClick = {
+                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+            })
         }
 
-        Spacer(Modifier.padding(4.dp))
-        if (running) {
-            OutlinedButton(
-                onClick = {
-                    ctx.startService(Intent(ctx, BubbleService::class.java).setAction(BubbleService.ACTION_STOP))
-                    running = false
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Baloncuğu kapat") }
-        } else {
-            Button(
-                onClick = {
-                    val mpm = ctx.getSystemService(MediaProjectionManager::class.java)
-                    projectionLauncher.launch(mpm.createScreenCaptureIntent())
-                },
-                enabled = overlayOk && notifOk,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Baloncuğu başlat") }
-            if (!overlayOk || !notifOk) Text("Önce yukarıdaki izinleri ver.", style = MaterialTheme.typography.bodySmall)
+        Section("Çeviri dili")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Translator.LANGS.forEach { (code, label) ->
+                LangChip(label, selected = lang == code) { lang = code; Translator.setTargetLang(ctx, code) }
+            }
         }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Çeviri telefonda yapılır. Dil paketleri ilk kullanımda bir kez iner (her biri ~30 MB).",
+            style = MaterialTheme.typography.bodySmall, color = Axon.Cendre,
+        )
+        Spacer(Modifier.height(8.dp))
+        GhostButton("Dil paketlerini şimdi indir", onClick = {
+            models = "İndiriliyor…"
+            scope.launch {
+                models = runCatching { Translator.downloadAll() }
+                    .fold({ "Hazır: Türkçe, İngilizce, Fransızca" }, { "İndirilemedi: ${it.message}" })
+            }
+        })
+        models?.let { Spacer(Modifier.height(6.dp)); Text(it, style = MaterialTheme.typography.bodySmall, color = Axon.Cendre) }
+
+        Spacer(Modifier.height(28.dp))
+        if (running) {
+            GhostButton("Baloncuğu kapat", onClick = {
+                ctx.startService(Intent(ctx, BubbleService::class.java).setAction(BubbleService.ACTION_STOP))
+                running = false
+            }, modifier = Modifier.fillMaxWidth())
+        } else {
+            PrimaryButton("Baloncuğu başlat", onClick = {
+                val mpm = ctx.getSystemService(MediaProjectionManager::class.java)
+                projectionLauncher.launch(mpm.createScreenCaptureIntent())
+            }, enabled = overlayOk && notifOk, modifier = Modifier.fillMaxWidth())
+            if (!overlayOk || !notifOk) {
+                Spacer(Modifier.height(8.dp))
+                Text("Önce yukarıdaki izinleri ver.", style = MaterialTheme.typography.bodySmall, color = Axon.Cendre)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Baloncuğu kapatmak için basılı tutup alttaki X'in üzerine bırak.",
+            style = MaterialTheme.typography.bodySmall, color = Axon.Cendre,
+        )
     }
 }
 
 @Composable
+private fun Section(title: String) {
+    Spacer(Modifier.height(28.dp))
+    Text(title, style = MaterialTheme.typography.titleMedium, color = Axon.Encre)
+    Spacer(Modifier.height(8.dp))
+}
+
+@Composable
+private fun LangChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Text(
+        label,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (selected) Axon.Vide else Axon.Encre,
+        modifier = Modifier
+            .background(if (selected) Axon.Halo else Axon.Graphite, shape)
+            .border(1.dp, if (selected) Axon.Halo else Axon.Trait, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
 private fun PermissionRow(title: String, desc: String, ok: Boolean, onFix: () -> Unit) {
-    Card {
-        Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text((if (ok) "✓ " else "• ") + title, fontWeight = FontWeight.Bold)
-                Text(desc, style = MaterialTheme.typography.bodySmall)
-            }
-            if (!ok) OutlinedButton(onClick = onFix) { Text("İzin ver") }
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = Axon.Encre)
+            Text(desc, style = MaterialTheme.typography.bodySmall, color = Axon.Cendre)
         }
+        if (ok) Text("Tamam", style = MaterialTheme.typography.labelMedium, color = Axon.Cendre)
+        else GhostButton("İzin ver", onClick = onFix)
     }
 }

@@ -23,6 +23,8 @@ android {
         versionCode = (project.property("puzyrVersionCode") as String).toInt()
         versionName = project.property("puzyrVersionName") as String
         buildConfigField("String", "UPDATE_REPO", "\"NAGATO1020/Puzyr\"")
+        // Sadece 64-bit ARM telefonlar (Poco X6 Pro ve günümüz telefonları): APK küçük kalır
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {
@@ -48,6 +50,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    androidResources { noCompress += "traineddata" }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -64,4 +67,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+    // Çevrimdışı OCR (Tesseract; rus modeli assets/tessdata içinde)
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    // Çevrimdışı çeviri (ru -> tr/en/fr; modeller telefona bir kez iner)
+    implementation("com.google.mlkit:translate:17.0.3")
+    testImplementation("junit:junit:4.13.2")
 }

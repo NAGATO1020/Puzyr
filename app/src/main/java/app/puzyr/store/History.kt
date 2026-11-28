@@ -1,0 +1,100 @@
+package app.puzyr.store
+
+import android.content.Context
+import android.graphics.Bitmap
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Geçmiş + önbellek tek JSON dosyasında: filesDir/history.json.
+ * Arama yapay zekayla değil programla yapılır:
+ *  - görüntü parmak izi (dHash, 64 bit) → aynı baloncuk ikinci kez okunmaz
+ *  - metin + dil → aynı cümle ikinci kez çevrilmez
+ */
+object History {
+    data class Entry(
+        val time: Long,
+        val imageHash: Long,
+        val ru: String,
+        val confidence: Int,
+        val translations: MutableMap<String, String> = mutableMapOf(),
+        val words: MutableMap<String, String> = mutableMapOf(), // "kelime|dil" → anlam
+    )
+
+    private var cache: MutableList<Entry>? = null
+
+    private fun file(ctx: Context) = File(ctx.filesDir, "history.json")
+
+    private fun all(ctx: Context): MutableList<Entry> {
+        cache?.let { return it }
+        val list = mutableListOf<Entry>()
+        runCatching {
+            val arr = JSONArray(file(ctx).readText())
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                list += Entry(
+                    o.getLong("time"), o.getLong("imageHash"), o.getString("ru"), o.optInt("confidence"),
+                    o.optJSONObject("translations").toMap(), o.optJSONObject("words").toMap(),
+                )
+            }
+        }
+        cache = list
+        return list
+    }
+
+    private fun JSONObject?.toMap(): MutableMap<String, String> {
+        val m = mutableMapOf<String, String>()
+        this?.keys()?.forEach { m[it] = getString(it) }
+        return m
+    }
+
+    @Synchronized
+    fun save(ctx: Context) {
+        val arr = JSONArray()
+        all(ctx).takeLast(2000).forEach { e ->
+            arr.put(JSONObject().apply {
+                put("time", e.time); put("imageHash", e.imageHash); put("ru", e.ru); put("confidence", e.confidence)
+                put("translations", JSONObject(e.translations as Map<*, *>))
+                put("words", JSONObject(e.words as Map<*, *>))
+            })
+        }
+        val tmp = File(ctx.filesDir, "history.json.tmp")
+        tmp.writeText(arr.toString(1))
+        tmp.renameTo(file(ctx))
+    }
+
+    /** Görüntü daha önce okunduysa onu döndürür (en fazla 3 bit fark). */
+    fun findByImage(ctx: Context, hash: Long): Entry? =
+        all(ctx).lastOrNull { java.lang.Long.bitCount(it.imageHash xor hash) <= 3 }
+
+    fun findTranslation(ctx: Context, ru: String, lang: String): String? =
+        all(ctx).lastOrNull { it.ru == ru && it.translations[lang] != null }?.translations?.get(lang)
+
+    fun findWord(ctx: Context, word: String, lang: String): String? {
+        val k = "$word|$lang"
+        return all(ctx).asReversed().firstNotNullOfOrNull { it.words[k] }
+    }
+
+    fun add(ctx: Context, e: Entry) { all(ctx) += e }
+
+    fun count(ctx: Context) = all(ctx).size
+
+    /** Dışa aktarma için dosya yolu. */
+    fun exportFile(ctx: Context): File { save(ctx); return file(ctx) }
+
+    /** dHash: 9x8 gri, yan yana pikselleri karşılaştır → 64 bit. */
+    fun dHash(b: Bitmap): Long {
+        val s = Bitmap.createScaledBitmap(b, 9, 8, true)
+        var h = 0L
+        for (y in 0 until 8) for (x in 0 until 8) {
+            val l = lum(s.getPixel(x, y)); val r = lum(s.getPixel(x + 1, y))
+            h = (h shl 1) or (if (l > r) 1L else 0L)
+        }
+        if (s !== b) s.recycle()
+        // boyut farkını da kat: aynı desen farklı büyüklükte farklı sayılsın
+        return h xor (b.width.toLong() * 31 + b.height).rotateLeft(17)
+    }
+
+    private fun lum(c: Int) = ((c shr 16 and 0xFF) * 299 + (c shr 8 and 0xFF) * 587 + (c and 0xFF) * 114) / 1000
+}

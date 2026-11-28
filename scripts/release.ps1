@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Version,
     [string]$Notes = ""
 )
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"  # git uyarıları (LF/CRLF) stderr'e yazar; hataları $LASTEXITCODE ile yakalıyoruz
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 if (-not $env:JAVA_HOME) { $env:JAVA_HOME = [Environment]::GetEnvironmentVariable("JAVA_HOME", "User") }
@@ -23,7 +23,7 @@ New-Item -ItemType Directory -Force release-out | Out-Null
 Copy-Item app\build\outputs\apk\release\app-release.apk release-out\puzyr.apk -Force
 
 git add -A
-git commit -m "Sürüm $Version"
+git commit -m "Sürüm $Version" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git tag "v$Version"
 git push origin main --tags
 if (-not $Notes) { $Notes = "Puzyr $Version" }

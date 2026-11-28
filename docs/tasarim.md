@@ -49,3 +49,20 @@ argo, kültürel, ses efekti) · kelime kartları · sesli okuma (telefonun Rus�
 - **0.6** telefonda LLM (Gemma 3n) notlar + bulut yedek zinciri.
 - **0.7** geçmiş, JSON, 3 dilli arayüz, tema, yazı boyutu.
 - **1.0** OCR'ın çizgi roman fontlarıyla ince ayarı (`docs/ocr-harf-rehberi.md`).
+
+## 0.2 durumu (2026-11-28)
+- Axon teması (Vide/Graphite/Trait/Encre/Cendre + tek vurgu Halo, Geist yazı tipi), kenar boşlukları (edge-to-edge + sistem çubuğu payı).
+- Baloncuk: grafit daire + altın halka. Basılı tut/sürükle → altta X; X'e bırak → kapanır.
+- OCR: Tesseract4Android + tessdata_best `rus`, sadece Kiril harf beyaz listesi, gri ton/büyütme/koyu zeminde ters çevirme.
+- Temizlik: satır sonu tiresi, satır birleştirme, Latin benzeri harf düzeltme, BÜYÜK HARF → cümle düzeni.
+- Okunuş: kural tabanlı; vurgu sadece ё, tek heceli kelimeler ve ~80 sık kelimede (tam vurgu sözlüğü 0.3).
+- Çeviri: ML Kit ru→tr/en/fr, kelime kelime anlam da ML Kit ile.
+- Önbellek + geçmiş: `filesDir/history.json` (dHash görüntü + metin/dil anahtarı), program arar.
+- APK sadece arm64-v8a (45 MB).
+
+## Gemma dışında çevrimdışı yapay zeka seçenekleri
+- **ML Kit Translation** (kullanılıyor): hızlı, küçük, ru→tr dahil. Deyimlerde zayıf.
+- **Bergamot / Opus-MT (Marian)**: ru→en ve ru→fr için iyi kaliteli, telefonda çalışır. ru→tr için güvenilir model yok.
+- **Küçük LLM'ler** (MediaPipe LLM Inference / LiteRT-LM veya llama.cpp): Gemma 3n E2B/E4B, Qwen2.5 1.5B/3B, Llama 3.2 1B/3B, Phi-3.5 mini. Not, deyim ve dilbilgisi açıklaması için; 12 GB RAM yeter.
+- **Morfoloji** (yapay zeka değil): OpenCorpora sözlüğü (pymorphy tarzı) → sözlük biçimi, hâl, zaman. 0.3'te.
+- Plan: çeviri ML Kit (+ en/fr için Bergamot), açıklama Qwen2.5 3B veya Gemma 3n, sözlük biçimi OpenCorpora.

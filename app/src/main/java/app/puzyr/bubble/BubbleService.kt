@@ -16,15 +16,19 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.DisplayMetrics
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.ImageView
+import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.res.ResourcesCompat
 import app.puzyr.MainActivity
 import app.puzyr.R
 import app.puzyr.capture.CaptureActivity
@@ -36,10 +40,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
- * Ekranda duran şeffaf baloncuk. Dokununca ekranı yakalar ve seçim ekranını açar.
- * Uzun basınca kapanır.
+ * Ekranda duran baloncuk (Axon tarzı: grafit daire, altın halka).
+ * Dokun: ekranı yakalar. Basılı tut ya da sürükle: altta X çıkar, X'in üstüne bırakınca kapanır.
  */
 class BubbleService : Service() {
 
@@ -50,6 +55,11 @@ class BubbleService : Service() {
         private const val CHANNEL = "bubble"
         private const val NOTIF_ID = 1
 
+        private const val GRAPHITE = 0xFF111113.toInt()
+        private const val TRAIT = 0xFF24242A.toInt()
+        private const val ENCRE = 0xFFECECEF.toInt()
+        private const val HALO = 0xFFD9C7A3.toInt()
+
         @Volatile var isRunning = false
             private set
 
@@ -57,8 +67,10 @@ class BubbleService : Service() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val handler = Handler(Looper.getMainLooper())
     private lateinit var wm: WindowManager
     private var bubble: View? = null
+    private var closeTarget: TextView? = null
     private lateinit var params: WindowManager.LayoutParams
     private var grabber: ScreenGrabber? = null
     private var busy = false
@@ -88,9 +100,7 @@ class BubbleService : Service() {
 
     private fun startForegroundNow() {
         val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Puzyr baloncuğu", NotificationManager.IMPORTANCE_LOW))
-        }
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Puzyr baloncuğu", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(
             this, 1, Intent(this, BubbleService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
@@ -98,7 +108,7 @@ class BubbleService : Service() {
         val notif = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_bubble)
             .setContentTitle("Puzyr açık")
-            .setContentText("Çevirmek için baloncuğa dokun. Kapatmak için uzun bas.")
+            .setContentText("Çevirmek için baloncuğa dokun.")
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Kapat", stop).build())
             .setOngoing(true)
@@ -118,20 +128,28 @@ class BubbleService : Service() {
         return m
     }
 
+    private fun dp(v: Float) = (v * resources.displayMetrics.density).toInt()
+
+    private fun circle(fill: Int, stroke: Int, strokeDp: Float) = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(fill)
+        setStroke(dp(strokeDp).coerceAtLeast(1), stroke)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun showBubble() {
-        val size = (56 * resources.displayMetrics.density).toInt()
+        val size = dp(52f)
+        val geist = runCatching { ResourcesCompat.getFont(this, R.font.geist) }.getOrNull()
         val view = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0x993F6FD8.toInt())
-                setStroke((2 * resources.displayMetrics.density).toInt(), 0xCCFFFFFF.toInt())
-            }
-            alpha = 0.85f
-            addView(ImageView(context).apply {
-                setImageResource(R.drawable.ic_bubble)
-                val pad = size / 5
-                setPadding(pad, pad, pad, pad)
+            background = circle(GRAPHITE, HALO, 1.5f)
+            alpha = 0.82f
+            addView(TextView(context).apply {
+                text = "П"
+                setTextColor(HALO)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+                typeface = geist
+                gravity = Gravity.CENTER
+                includeFontPadding = false
             }, FrameLayout.LayoutParams(size, size))
         }
         params = WindowManager.LayoutParams(
@@ -141,34 +159,44 @@ class BubbleService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = resources.displayMetrics.widthPixels - size
+            x = resources.displayMetrics.widthPixels - size - dp(6f)
             y = resources.displayMetrics.heightPixels / 3
         }
 
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
-        var downTime = 0L; var moved = false
+        var moved = false; var targetShown = false; var overTarget = false
+        val showTargetLater = Runnable { targetShown = true; showCloseTarget() }
+
         view.setOnTouchListener { v, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.rawX; downY = e.rawY; startX = params.x; startY = params.y
-                    downTime = System.currentTimeMillis(); moved = false
+                    moved = false; targetShown = false; overTarget = false
                     v.alpha = 1f
+                    handler.postDelayed(showTargetLater, 350)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - downX; val dy = e.rawY - downY
-                    if (abs(dx) > 12 || abs(dy) > 12) moved = true
+                    if (!moved && (abs(dx) > dp(8f) || abs(dy) > dp(8f))) {
+                        moved = true
+                        if (!targetShown) { handler.removeCallbacks(showTargetLater); targetShown = true; showCloseTarget() }
+                    }
                     if (moved) {
                         params.x = startX + dx.toInt(); params.y = startY + dy.toInt()
                         wm.updateViewLayout(v, params)
+                        overTarget = isOverTarget(e.rawX, e.rawY)
+                        highlightTarget(overTarget)
                     }
                 }
-                MotionEvent.ACTION_UP -> {
-                    v.alpha = 0.85f
-                    val held = System.currentTimeMillis() - downTime
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(showTargetLater)
+                    v.alpha = 0.82f
+                    hideCloseTarget()
                     when {
+                        overTarget -> { Toast.makeText(this, "Puzyr kapatıldı", Toast.LENGTH_SHORT).show(); stopSelf() }
                         moved -> snapToEdge(v, size)
-                        held > 700 -> { Toast.makeText(this, "Puzyr kapatıldı", Toast.LENGTH_SHORT).show(); stopSelf() }
-                        else -> onBubbleTap()
+                        targetShown -> Unit // basılı tutup bıraktı: hiçbir şey yapma
+                        e.action == MotionEvent.ACTION_UP -> onBubbleTap()
                     }
                 }
             }
@@ -178,9 +206,58 @@ class BubbleService : Service() {
         bubble = view
     }
 
+    // ---- Alttaki X ----
+
+    private fun showCloseTarget() {
+        if (closeTarget != null) return
+        val size = dp(60f)
+        val t = TextView(this).apply {
+            text = "✕"
+            setTextColor(ENCRE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            gravity = Gravity.CENTER
+            background = circle(GRAPHITE, TRAIT, 1f)
+            alpha = 0f
+        }
+        val lp = WindowManager.LayoutParams(
+            size, size,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(72f)
+        }
+        wm.addView(t, lp)
+        t.animate().alpha(1f).setDuration(150).start()
+        closeTarget = t
+    }
+
+    private fun isOverTarget(rawX: Float, rawY: Float): Boolean {
+        val t = closeTarget ?: return false
+        if (!t.isAttachedToWindow) return false
+        val loc = IntArray(2); t.getLocationOnScreen(loc)
+        val cx = loc[0] + t.width / 2f; val cy = loc[1] + t.height / 2f
+        return hypot(rawX - cx, rawY - cy) < dp(64f)
+    }
+
+    private fun highlightTarget(on: Boolean) {
+        val t = closeTarget ?: return
+        t.background = if (on) circle(GRAPHITE, HALO, 1.5f) else circle(GRAPHITE, TRAIT, 1f)
+        t.setTextColor(if (on) HALO else ENCRE)
+        val s = if (on) 1.15f else 1f
+        t.scaleX = s; t.scaleY = s
+    }
+
+    private fun hideCloseTarget() {
+        closeTarget?.let { runCatching { wm.removeView(it) } }
+        closeTarget = null
+    }
+
     private fun snapToEdge(v: View, size: Int) {
         val screenW = resources.displayMetrics.widthPixels
-        val target = if (params.x + size / 2 < screenW / 2) 0 else screenW - size
+        val margin = dp(6f)
+        val target = if (params.x + size / 2 < screenW / 2) margin else screenW - size - margin
         ValueAnimator.ofInt(params.x, target).apply {
             duration = 180
             addUpdateListener {
@@ -222,6 +299,8 @@ class BubbleService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        handler.removeCallbacksAndMessages(null)
+        hideCloseTarget()
         bubble?.let { runCatching { wm.removeView(it) } }
         bubble = null
         grabber?.stop()

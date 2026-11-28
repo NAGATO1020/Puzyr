@@ -97,3 +97,7 @@ argo, kültürel, ses efekti) · kelime kartları · sesli okuma (telefonun Rus�
 - Ayarlar › Telefondaki model: Qwen3-4B (2.5 GB, hızlı, İngilizce yazar + ML Kit) ya da Gemma 3n E4B (4.9 GB, `google/gemma-3n-E4B-it-litert-lm`, doğrudan hedef dilde yazar).
 - Gemma Hugging Face'te izinli: kullanıcı lisansı kabul eder, okuma anahtarı (hf_…) girer; anahtar Keystore ile şifreli, sadece telefonda. İndirme `Authorization: Bearer` başlığıyla; HF CDN bu başlıkla da 206 döndürüyor (denendi). 401/403 gelirse ekranda sebep yazar.
 - Gemma'nın ayrı "system" rolü yok: kurallar sorunun başına eklenir. Bütün modellere aynı 8 kural + örnek cevap öğretilir (tek cümle ve baloncuk listesi için ayrı örnek).
+### 0.8 — Ayarlar ekranı
+- Ana ekran sade: güncelleme kartı, (eksikse) baloncuk izinleri, Baloncuğu başlat/kapat, "Geçmiş ve kelimeler" ve "Ayarlar" satırları.
+- Ayarlar (`settings/SettingsActivity`): arayüz dili, yazı boyutu, çeviri dili + dil paketleri, yapay zeka (durum + Yapay zeka ayarları), baloncuk sırası, Rusça seslendirme, bütün izinler + HyperOS, sürüm.
+- Ortak parçalar `ui/Widgets.kt`: SectionTitle, OptionChip, PermissionRow, MenuRow.

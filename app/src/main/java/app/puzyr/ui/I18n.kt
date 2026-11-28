@@ -155,6 +155,7 @@ private val EN: Map<String, String> = mapOf(
     "Yapay zeka çevirisi alınamadı: %s" to "AI translation failed: %s", "Uyarlanmış çeviri · %s" to "Adapted translation · %s",
     "sözlükte yok · muhtemelen isim" to "not in dictionary · probably a name",
     "Telefondaki model" to "On-device model",
+    "Dil, yazı boyutu, çeviri, yapay zeka, ses, izinler" to "Language, text size, translation, AI, voice, permissions",
     "İnternetsiz çalışır, ücretsiz. Bir kez indirilir: 2.5 GB. Hızlı. İngilizce düşünür, çeviriyi ML Kit yapar." to
         "Works offline, free. Downloaded once: 2.5 GB. Fast. Thinks in English; ML Kit does the translation.",
     "Google'ın modeli. İnternetsiz çalışır, ücretsiz. Bir kez indirilir: 4.9 GB. Daha yavaş ama Türkçe ve Fransızcayı doğrudan yazar. En az 8 GB RAM'li telefon önerilir." to
@@ -284,6 +285,7 @@ private val FR: Map<String, String> = mapOf(
     "Yapay zeka çevirisi alınamadı: %s" to "Traduction IA impossible : %s", "Uyarlanmış çeviri · %s" to "Traduction adaptée · %s",
     "sözlükte yok · muhtemelen isim" to "absent du dictionnaire · sans doute un nom",
     "Telefondaki model" to "Modèle local",
+    "Dil, yazı boyutu, çeviri, yapay zeka, ses, izinler" to "Langue, taille du texte, traduction, IA, voix, autorisations",
     "İnternetsiz çalışır, ücretsiz. Bir kez indirilir: 2.5 GB. Hızlı. İngilizce düşünür, çeviriyi ML Kit yapar." to
         "Fonctionne hors ligne, gratuit. Téléchargé une fois : 2,5 Go. Rapide. Pense en anglais ; ML Kit traduit.",
     "Google'ın modeli. İnternetsiz çalışır, ücretsiz. Bir kez indirilir: 4.9 GB. Daha yavaş ama Türkçe ve Fransızcayı doğrudan yazar. En az 8 GB RAM'li telefon önerilir." to

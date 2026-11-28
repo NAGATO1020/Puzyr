@@ -214,6 +214,23 @@ private fun HomeScreen() {
             }
         }
 
+        Section("Baloncuk sırası (Tüm ekran)")
+        var order by remember { mutableStateOf(app.puzyr.ocr.TextFinder.loadMode(ctx)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            app.puzyr.ocr.TextFinder.OrderMode.entries.forEach { m ->
+                LangChip(m.label, selected = order == m) { order = m; app.puzyr.ocr.TextFinder.saveMode(ctx, m) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            when (order) {
+                app.puzyr.ocr.TextFinder.OrderMode.AUTO -> "Yukarıdan aşağı, aynı hizada soldan sağa (webtoon)."
+                app.puzyr.ocr.TextFinder.OrderMode.AUTO_RTL -> "Yukarıdan aşağı, aynı hizada sağdan sola (manga)."
+                app.puzyr.ocr.TextFinder.OrderMode.MANUAL -> "Baloncuklara okuma sırasıyla sen dokunursun."
+            },
+            style = MaterialTheme.typography.bodySmall, color = Axon.Cendre,
+        )
+
         Section("Rusça seslendirme")
         Text(
             when (ttsState) {

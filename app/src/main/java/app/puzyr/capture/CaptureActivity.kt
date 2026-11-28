@@ -159,6 +159,18 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
     var balloons by remember { mutableStateOf<List<Balloon>?>(null) }
     var balloonTr by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var active by remember { mutableStateOf<Int?>(null) }
+    // Sıra: otomatik / sağdan sola / elle (elle: kullanıcı dokunarak numaralar)
+    var orderMode by remember { mutableStateOf(TextFinder.loadMode(ctx)) }
+    var manualOrder by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var numbering by remember { mutableStateOf(false) }
+    val ordered: List<Balloon> = balloons?.let { list ->
+        when (orderMode) {
+            TextFinder.OrderMode.AUTO -> TextFinder.autoOrder(list, rtl = false)
+            TextFinder.OrderMode.AUTO_RTL -> TextFinder.autoOrder(list, rtl = true)
+            TextFinder.OrderMode.MANUAL -> manualOrder.mapNotNull { id -> list.firstOrNull { it.no == id } }
+        }
+    } ?: emptyList()
+    fun shownNo(b: Balloon): Int = ordered.indexOfFirst { it.no == b.no } + 1
 
     fun cropFromView(): Bitmap? {
         val s = start ?: return null
@@ -272,6 +284,8 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
             busy = null
             if (found.isEmpty()) { selection = shot to true; process(shot, true); return@launch }
             balloons = found
+            manualOrder = emptyList()
+            numbering = orderMode == TextFinder.OrderMode.MANUAL
             translateBalloons(found)
         }
     }
@@ -281,6 +295,14 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
         val crop = Bitmap.createBitmap(shot, b.rect.left, b.rect.top, b.rect.width(), b.rect.height())
         selection = crop to false
         process(crop, false, b.ru)
+    }
+
+    /** Elle numaralama sırasında: dokunulan baloncuk sıradaki numarayı alır, tekrar dokununca geri alınır. */
+    fun tapBalloon(b: Balloon) {
+        if (orderMode == TextFinder.OrderMode.MANUAL && numbering) {
+            manualOrder = if (b.no in manualOrder) manualOrder - b.no else manualOrder + b.no
+            if (manualOrder.size == (balloons?.size ?: 0)) numbering = false
+        } else openBalloon(b)
     }
 
     LaunchedEffect(lang) {
@@ -306,13 +328,13 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                         onDrag = { change, _ -> end = change.position },
                     )
                 }
-                .pointerInput(balloons) {
+                .pointerInput(balloons, orderMode, numbering) {
                     // baloncuğa dokun → o baloncuğun ayrıntısı
                     detectTapGestures { p ->
                         val list = balloons ?: return@detectTapGestures
                         if (viewSize.width == 0) return@detectTapGestures
                         val x = p.x * shot.width / viewSize.width; val y = p.y * shot.height / viewSize.height
-                        list.firstOrNull { it.rect.contains(x.toInt(), y.toInt()) }?.let { openBalloon(it) }
+                        list.firstOrNull { it.rect.contains(x.toInt(), y.toInt()) }?.let { tapBalloon(it) }
                     }
                 },
         )
@@ -344,14 +366,14 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                 val y = b.rect.top.toFloat() * viewSize.height / shot.height
                 val on = b.no == active
                 Text(
-                    b.no.toString(),
+                    shownNo(b).let { if (it > 0) it.toString() else "·" },
                     style = MaterialTheme.typography.labelMedium,
                     color = if (on) Axon.Vide else Axon.Halo,
                     modifier = Modifier
                         .offset { androidx.compose.ui.unit.IntOffset((x - with(density) { 10.dp.toPx() }).toInt().coerceAtLeast(0), (y - with(density) { 10.dp.toPx() }).toInt().coerceAtLeast(0)) }
                         .background(if (on) Axon.Halo else Axon.Graphite, androidx.compose.foundation.shape.CircleShape)
                         .border(1.dp, Axon.Halo, androidx.compose.foundation.shape.CircleShape)
-                        .clickable { openBalloon(b) }
+                        .clickable { tapBalloon(b) }
                         .padding(horizontal = 7.dp, vertical = 2.dp),
                 )
             }
@@ -420,12 +442,28 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                         val list = balloons
                         if (list != null && busy == null) {
                             if (active == null) {
-                                BalloonList(
-                                    list, balloonTr,
+                                OrderBar(
+                                    mode = orderMode,
+                                    numbering = numbering,
+                                    done = manualOrder.size, total = list.size,
+                                    onMode = { m ->
+                                        orderMode = m; TextFinder.saveMode(ctx, m)
+                                        if (m == TextFinder.OrderMode.MANUAL) { manualOrder = emptyList(); numbering = true } else numbering = false
+                                    },
+                                    onFinish = {
+                                        // dokunulmayanlar otomatik sırayla sona eklenir
+                                        val rest = TextFinder.autoOrder(list, rtl = false).map { it.no }.filter { it !in manualOrder }
+                                        manualOrder = manualOrder + rest; numbering = false
+                                    },
+                                    onReset = { manualOrder = emptyList(); numbering = true },
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                if (!numbering) BalloonList(
+                                    ordered, balloonTr,
                                     onOpen = { openBalloon(it) },
                                     onCollectAll = {
-                                        list.forEach { b -> parts = Collector.add(ctx, b.ru, Bitmap.createBitmap(shot, b.rect.left, b.rect.top, b.rect.width(), b.rect.height())) }
-                                        Toast.makeText(ctx, "${list.size} baloncuk biriktirildi", Toast.LENGTH_SHORT).show()
+                                        ordered.forEach { b -> parts = Collector.add(ctx, b.ru, Bitmap.createBitmap(shot, b.rect.left, b.rect.top, b.rect.width(), b.rect.height())) }
+                                        Toast.makeText(ctx, "${ordered.size} baloncuk biriktirildi", Toast.LENGTH_SHORT).show()
                                     },
                                 )
                             } else {
@@ -684,7 +722,7 @@ private fun BalloonList(
             Modifier.fillMaxWidth().clickable { onOpen(b) }.padding(vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(b.no.toString(), style = t.titleMedium, color = Axon.Halo, modifier = Modifier.width(22.dp))
+            Text((i + 1).toString(), style = t.titleMedium, color = Axon.Halo, modifier = Modifier.width(22.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(tr[b.no] ?: "Çevriliyor…", style = t.bodyMedium, color = if (tr[b.no] != null) Axon.Encre else Axon.Cendre)
                 Text(b.ru, style = t.bodySmall, color = Axon.Cendre, maxLines = 3)
@@ -693,4 +731,55 @@ private fun BalloonList(
     }
     Spacer(Modifier.height(10.dp))
     GhostButton("Hepsini sırayla biriktir", onClick = onCollectAll, modifier = Modifier.fillMaxWidth())
+}
+
+/** Sıra seçimi: Otomatik · Sağdan sola · Elle. Elle seçilince kullanıcı baloncuklara dokunarak numaralar. */
+@Composable
+private fun OrderBar(
+    mode: TextFinder.OrderMode,
+    numbering: Boolean,
+    done: Int,
+    total: Int,
+    onMode: (TextFinder.OrderMode) -> Unit,
+    onFinish: () -> Unit,
+    onReset: () -> Unit,
+) {
+    val t = MaterialTheme.typography
+    Label("Sıra numaraları")
+    Spacer(Modifier.height(6.dp))
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextFinder.OrderMode.entries.forEach { m ->
+            val sel = m == mode
+            val shape = RoundedCornerShape(8.dp)
+            Text(
+                m.label, style = t.labelLarge,
+                color = if (sel) Axon.Vide else Axon.Encre,
+                modifier = Modifier
+                    .background(if (sel) Axon.Halo else Axon.Graphite, shape)
+                    .border(1.dp, if (sel) Axon.Halo else Axon.Trait, shape)
+                    .clickable { onMode(m) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            )
+        }
+    }
+    if (mode == TextFinder.OrderMode.MANUAL) {
+        Spacer(Modifier.height(10.dp))
+        if (numbering) {
+            Text(
+                "Okuma sırasına göre ekrandaki baloncuklara dokun ($done/$total). Yanlış dokunduysan aynı baloncuğa tekrar dokun.",
+                style = t.bodySmall, color = Axon.Cendre,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GhostButton("Sıfırla", onClick = onReset)
+                PrimaryButton("Bitti", onClick = onFinish, modifier = Modifier.weight(1f))
+            }
+        } else {
+            GhostButton("Yeniden numarala", onClick = onReset)
+        }
+    }
 }

@@ -105,4 +105,25 @@ object TextFinder {
         val sorted = rows.flatMap { r -> r.sortedBy { it.first.left } }
         return sorted.mapIndexed { i, (r, t) -> Balloon(i + 1, r, t.first, t.second) }
     }
+
+    /** Sıralama seçenekleri: otomatik (soldan sağa), otomatik sağdan sola (manga), elle. */
+    enum class OrderMode(val key: String, val label: String) {
+        AUTO("auto", "Otomatik"), AUTO_RTL("rtl", "Sağdan sola"), MANUAL("manual", "Elle");
+        companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } ?: AUTO }
+    }
+
+    fun loadMode(ctx: Context) = OrderMode.of(ctx.getSharedPreferences("puzyr", Context.MODE_PRIVATE).getString("orderMode", null))
+    fun saveMode(ctx: Context, m: OrderMode) =
+        ctx.getSharedPreferences("puzyr", Context.MODE_PRIVATE).edit().putString("orderMode", m.key).apply()
+
+    /** Otomatik sıra: satır satır yukarıdan aşağı; satır içinde soldan sağa ya da sağdan sola. */
+    fun autoOrder(list: List<Balloon>, rtl: Boolean): List<Balloon> {
+        val rows = mutableListOf<MutableList<Balloon>>()
+        for (b in list.sortedBy { it.rect.top }) {
+            val row = rows.lastOrNull()
+            val head = row?.first()?.rect
+            if (head != null && b.rect.top < head.centerY()) row.add(b) else rows.add(mutableListOf(b))
+        }
+        return rows.flatMap { r -> if (rtl) r.sortedByDescending { it.rect.right } else r.sortedBy { it.rect.left } }
+    }
 }

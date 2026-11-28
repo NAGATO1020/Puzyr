@@ -80,3 +80,16 @@ argo, kültürel, ses efekti) · kelime kartları · sesli okuma (telefonun Rus�
 - Bulut yedeği: Gemini (gemini-flash-latest) → Groq → OpenRouter; anahtarlar Android Keystore ile şifreli, model adları değiştirilebilir.
 - Çıktı biçimi sabit: "TRANSLATION:" + en fazla 3 "NOTE:" satırı; sonuç history.json'da saklanır (aynı cümle tekrar sorulmaz).
 - Kotlin 2.4.21'e geçildi (LiteRT-LM Kotlin 2.4 meta verisiyle derlenmiş).
+
+## 0.7 — Geçmiş, kelime defteri, arayüz dili
+
+- **Geçmiş ekranı** (ana ekran › Geçmiş ve kelimeler): bütün okunan cümleler, aramalı; dokununca okunuş, diğer çeviriler ve yapay zeka notları açılır.
+- **Kelime defteri**: geçmişteki kelimeler sözlük biçimine (lemma) göre toplanır, kaç kez görüldüğü yazar, en sık görülen en üstte.
+- **Dışa aktar**: geçmiş JSON olarak paylaşılır; OCR eğitim verisi zip olarak paylaşılır.
+- **OCR eğitim verisi**: Rusça metin elle düzeltilip yeniden çevrilince kırpılmış görüntü + OCR çıktısı + doğru metin `files/training/` altına kaydedilir (Tesseract `.png` + `.gt.txt` biçimi). 1.0'da çizgi roman yazı tipine özel model eğitmek için.
+- **Arayüz dili**: Türkçe / Français / English. Anahtarlar Türkçe metnin kendisi (`S("…")`), çevirisi yoksa Türkçe görünür.
+### 0.7 — yapay zeka düzeltmeleri (telefon denemesinden sonra)
+- Telefondaki model (Qwen3-4B) Türkçe yazınca saçmalıyordu (Rusça açıklama, kelime kelime çeviri). Artık ona hep **İngilizce** yazdırılıyor, ML Kit İngilizce → Türkçe/Fransızca çeviriyor. Bulut modelleri (Gemini…) doğrudan hedef dilde yazar.
+- Katı kalıp: sistem mesajı "anlamı çevir, kelime kelime değil", örnekli istem, `TRANSLATION:` / `NOTE:` biçimi. Kalıba uymayan ya da Rusça yazılmış cevap reddedilir, sıradaki kaynak denenir. Eski bozuk notlar önbellekten okunmaz.
+- Tek kelimelik baloncukta yapay zeka hiç çağrılmaz; sözlükte olmayan kelime "muhtemelen isim" diye işaretlenir.
+- Tüm ekran: sıra belli olunca bütün baloncuklar **tek konuşma olarak** yapay zekaya gider, bağlama göre uyarlanmış çeviri listede üstte, makine çevirisi küçük altta.

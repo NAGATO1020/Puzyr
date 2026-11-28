@@ -77,6 +77,7 @@ object TextSize {
 fun AxonTheme(content: @Composable () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     TextSize.load(ctx)
+    I18n.load(ctx)
     val d = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.ui.platform.LocalDensity provides

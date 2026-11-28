@@ -98,6 +98,24 @@ object History {
 
     fun count(ctx: Context) = all(ctx).size
 
+    /** Geçmiş, yeniden eskiye; aynı metnin kayıtları tek satırda birleşir (çeviriler, notlar, kelimeler). */
+    fun entries(ctx: Context): List<Entry> =
+        all(ctx).groupBy { it.ru }.values.map { g ->
+            val last = g.maxBy { it.time }
+            Entry(
+                last.time, last.imageHash, last.ru, g.maxOf { it.confidence },
+                g.flatMap { it.translations.entries }.associate { it.key to it.value }.toMutableMap(),
+                g.flatMap { it.words.entries }.associate { it.key to it.value }.toMutableMap(),
+                g.flatMap { it.notes.entries }.associate { it.key to it.value }.toMutableMap(),
+            )
+        }.filter { it.ru.isNotBlank() }.sortedByDescending { it.time }
+
+    /** Bir notun parçaları: (kaynak, doğal çeviri, notlar). */
+    fun splitNotes(s: String): Triple<String, String?, List<String>> {
+        val p = s.split(SEP)
+        return Triple(p[0], p.getOrNull(1)?.ifBlank { null }, p.drop(2).filter { it.isNotBlank() })
+    }
+
     /** Dışa aktarma için dosya yolu. */
     fun exportFile(ctx: Context): File { save(ctx); return file(ctx) }
 

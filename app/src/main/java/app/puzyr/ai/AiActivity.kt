@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.puzyr.ui.Axon
+import app.puzyr.ui.S
 import app.puzyr.ui.AxonTheme
 import app.puzyr.ui.GhostButton
 import app.puzyr.ui.Hairline
@@ -81,19 +82,18 @@ private fun AiScreen(onBack: () -> Unit) {
     var test by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
-        Text("← Geri", style = t.labelLarge, color = Axon.Halo, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 4.dp))
+        Text(S("← Geri"), style = t.labelLarge, color = Axon.Halo, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 4.dp))
         Spacer(Modifier.height(12.dp))
-        Text("Yapay zeka notları", style = t.headlineSmall, color = Axon.Encre)
+        Text(S("Yapay zeka notları"), style = t.headlineSmall, color = Axon.Encre)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Deyim, argo, atasözü, kültürel gönderme ve ses efektlerini açıklar, daha doğal bir çeviri önerir. " +
-                "Önce telefondaki model denenir; yoksa ya da olmazsa bulut.",
+            S("Deyim, argo, atasözü, kültürel gönderme ve ses efektlerini açıklar, daha doğal bir çeviri önerir. Önce telefondaki model denenir; yoksa ya da olmazsa bulut."),
             style = t.bodySmall, color = Axon.Cendre,
         )
 
-        Section("Telefondaki model · ${LocalLlm.NAME}")
+        Section(S("Telefondaki model · %s").format(LocalLlm.NAME))
         Text(
-            "İnternetsiz çalışır, ücretsiz. Bir kez indirilir: 2.5 GB. İlk not 10–20 saniye sürebilir, sonrakiler daha hızlı.",
+            S("İnternetsiz çalışır, ücretsiz. Bir kez indirilir: 2.5 GB. İlk not 10–20 saniye sürebilir, sonrakiler daha hızlı."),
             style = t.bodySmall, color = Axon.Cendre,
         )
         Spacer(Modifier.height(10.dp))
@@ -101,43 +101,43 @@ private fun AiScreen(onBack: () -> Unit) {
             prog.third in listOf(DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PENDING, DownloadManager.STATUS_PAUSED)
         when {
             installed -> {
-                Text("Kurulu", style = t.titleSmall, color = Axon.Halo)
+                Text(S("Kurulu"), style = t.titleSmall, color = Axon.Halo)
                 Spacer(Modifier.height(8.dp))
-                GhostButton("Modeli sil (2.5 GB boşalt)", onClick = { LocalLlm.delete(ctx); tick++ })
+                GhostButton(S("Modeli sil (2.5 GB boşalt)"), onClick = { LocalLlm.delete(ctx); tick++ })
             }
             downloading -> {
                 val (done, total, st) = prog!!
                 Text(
-                    "İndiriliyor: ${done / 1_048_576} / ${total / 1_048_576} MB" +
-                        if (st == DownloadManager.STATUS_PAUSED) " · bekliyor (Wi-Fi?)" else "",
+                    S("İndiriliyor: %d / %d MB").format(done / 1_048_576, total / 1_048_576) +
+                        if (st == DownloadManager.STATUS_PAUSED) S(" · bekliyor (Wi-Fi?)") else "",
                     style = t.bodySmall, color = Axon.Encre,
                 )
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.fillMaxWidth(), color = Axon.Halo, trackColor = Axon.Trait)
                 Spacer(Modifier.height(8.dp))
-                GhostButton("İptal", onClick = { LocalLlm.cancelDownload(ctx); tick++ })
+                GhostButton(S("İptal"), onClick = { LocalLlm.cancelDownload(ctx); tick++ })
             }
             else -> {
                 if (prog?.third == DownloadManager.STATUS_FAILED) {
-                    Text("İndirme başarısız oldu. Tekrar dene.", style = t.bodySmall, color = Axon.Cendre); Spacer(Modifier.height(8.dp))
+                    Text(S("İndirme başarısız oldu. Tekrar dene."), style = t.bodySmall, color = Axon.Cendre); Spacer(Modifier.height(8.dp))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryButton("Wi-Fi ile indir", onClick = { LocalLlm.startDownload(ctx, wifiOnly = true); tick++ })
-                    GhostButton("Mobil veriyle", onClick = { LocalLlm.startDownload(ctx, wifiOnly = false); tick++ })
+                    PrimaryButton(S("Wi-Fi ile indir"), onClick = { LocalLlm.startDownload(ctx, wifiOnly = true); tick++ })
+                    GhostButton(S("Mobil veriyle"), onClick = { LocalLlm.startDownload(ctx, wifiOnly = false); tick++ })
                 }
             }
         }
 
-        Section("Ayarlar")
-        Toggle("Telefondaki modeli kullan", useLocal) { useLocal = it; Notes.set(ctx, "aiLocal", it) }
+        Section(S("Ayarlar"))
+        Toggle(S("Telefondaki modeli kullan"), useLocal) { useLocal = it; Notes.set(ctx, "aiLocal", it) }
         Hairline()
-        Toggle("Bulut yedeğini kullan", useCloud) { useCloud = it; Notes.set(ctx, "aiCloud", it) }
+        Toggle(S("Bulut yedeğini kullan"), useCloud) { useCloud = it; Notes.set(ctx, "aiCloud", it) }
         Hairline()
-        Toggle("Notları otomatik getir (her çeviride)", auto) { auto = it; Notes.set(ctx, "aiAuto", it) }
+        Toggle(S("Notları otomatik getir (her çeviride)"), auto) { auto = it; Notes.set(ctx, "aiAuto", it) }
 
-        Section("Bulut anahtarları")
+        Section(S("Bulut anahtarları"))
         Text(
-            "Her biri ücretsiz hesapla alınır. Anahtar sadece bu telefonda, şifreli saklanır. Sıra: yukarıdan aşağı.",
+            S("Her biri ücretsiz hesapla alınır. Anahtar sadece bu telefonda, şifreli saklanır. Sıra: yukarıdan aşağı."),
             style = t.bodySmall, color = Axon.Cendre,
         )
         Cloud.PROVIDERS.forEachIndexed { i, p ->
@@ -145,15 +145,15 @@ private fun AiScreen(onBack: () -> Unit) {
             ProviderRow(p)
         }
 
-        Section("Dene")
-        GhostButton("Örnek cümleyle dene", onClick = {
-            test = "Deneniyor…"
+        Section(S("Dene"))
+        GhostButton(S("Örnek cümleyle dene"), onClick = {
+            test = S("Deneniyor…")
             scope.launch {
                 test = runCatching {
-                    Notes.ask(ctx, "Ни пуха ни пера!", "Ne tüy ne kalem!", "tr") { test = "Deneniyor: $it…" }
+                    Notes.ask(ctx, "Не действуй мне на нервы.", null, app.puzyr.translate.Translator.targetLang(ctx)) { test = S("Deneniyor: %s…").format(it) }
                 }.fold(
                     { r -> "${r.source}\n${r.natural ?: ""}\n" + r.notes.joinToString("\n") { "• $it" } },
-                    { "Olmadı: ${it.message}" },
+                    { S("Olmadı: %s").format(it.message) },
                 )
             }
         })
@@ -172,17 +172,17 @@ private fun ProviderRow(p: Cloud.Provider) {
     Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(p.label, style = t.titleSmall, color = Axon.Encre, modifier = Modifier.weight(1f))
-            Text(if (saved) "Anahtar kayıtlı" else "Anahtar yok", style = t.labelMedium, color = if (saved) Axon.Halo else Axon.Cendre)
+            Text(if (saved) S("Anahtar kayıtlı") else S("Anahtar yok"), style = t.labelMedium, color = if (saved) Axon.Halo else Axon.Cendre)
         }
-        Field(key, { key = it }, if (saved) "Yeni anahtar (değiştirmek için)" else "API anahtarı", secret = true)
-        Field(model, { model = it }, "Model adı")
+        Field(key, { key = it }, if (saved) S("Yeni anahtar (değiştirmek için)") else S("API anahtarı"), secret = true)
+        Field(model, { model = it }, S("Model adı"))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GhostButton("Kaydet", onClick = {
+            GhostButton(S("Kaydet"), onClick = {
                 if (key.isNotBlank()) { Cloud.setKey(ctx, p, key); key = ""; saved = true }
                 Cloud.setModel(ctx, p, model)
             })
-            if (saved) GhostButton("Anahtarı sil", onClick = { Cloud.setKey(ctx, p, ""); saved = false })
-            GhostButton("Anahtar al", onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(p.keyUrl))) })
+            if (saved) GhostButton(S("Anahtarı sil"), onClick = { Cloud.setKey(ctx, p, ""); saved = false })
+            GhostButton(S("Anahtar al"), onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(p.keyUrl))) })
         }
     }
 }

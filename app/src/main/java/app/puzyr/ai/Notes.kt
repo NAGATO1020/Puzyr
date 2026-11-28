@@ -1,33 +1,65 @@
 package app.puzyr.ai
 
 import android.content.Context
+import app.puzyr.ocr.TextCleaner
+import app.puzyr.translate.Translator
 
 /**
- * Deyim, argo, atasözü, kültürel gönderme ve ses efekti notları + daha doğal çeviri.
- * Az token: kısa sistem mesajı, tek cümle, en fazla ~300 çıktı tokenı; sonuç geçmişte saklanır, aynı cümle tekrar sorulmaz.
+ * Uyarlanmış (kelime kelime olmayan) çeviri + deyim, argo, atasözü, kültürel gönderme, ses efekti notları.
  * Sıra: telefondaki model → Gemini → Groq → OpenRouter (anahtarı girilmiş olanlar).
+ *
+ * Telefondaki küçük model (Qwen3-4B) en iyi İngilizce yazar; Türkçe/Fransızca yazınca saçmalıyor.
+ * Bu yüzden ona hep İngilizce yazdırılır, sonra ML Kit İngilizce → hedef dil çevirir.
+ * Cevap kalıba uymazsa (format yok, Rusça yazmış…) kabul edilmez, sıradaki kaynak denenir.
  */
 object Notes {
     data class Result(val natural: String?, val notes: List<String>, val source: String)
 
-    private val langName = mapOf("tr" to "Türkçe", "en" to "English", "fr" to "Français")
+    private val langName = mapOf("tr" to "Turkish", "en" to "English", "fr" to "French")
 
     private const val SYSTEM =
-        "You help a Turkish speaker learn Russian from comics. Be short and accurate. Never invent idioms. " +
-            "Answer only in the requested language and only in the requested format."
+        "You are a professional comic book translator from Russian. Translate the MEANING, never word by word: " +
+            "adapt idioms, slang and tone so the line sounds like something a native speaker would really say in a comic. " +
+            "Names stay as they are. Never write in Russian except when quoting the Russian words in a note. " +
+            "Never invent idioms. Follow the answer format exactly and write nothing else."
 
-    fun prompt(ru: String, machine: String?, lang: String): String {
-        val l = langName[lang] ?: "Türkçe"
+    /** Tek kelimelik baloncuk (isim, ünlem…) için yapay zekaya gerek yok: sözlük ve çeviri yeter. */
+    fun worthAsking(ru: String) = TextCleaner.words(ru).size >= 2
+
+    fun prompt(ru: String, machine: String?, out: String): String {
+        val l = langName[out] ?: "English"
         return buildString {
-            append("Russian (comic speech balloon): «").append(ru).append("»\n")
-            if (!machine.isNullOrBlank()) append("Machine translation: «").append(machine).append("»\n")
-            append("Language for your answer: ").append(l).append("\n")
-            append("Format, exactly:\n")
-            append("TRANSLATION: <natural, fluent translation in $l, keep the tone (slang stays slang)>\n")
-            append("NOTE: <short note> (0 to 3 lines, only for an idiom, slang, proverb, cultural reference, wordplay, ")
-            append("swear word, sound effect or a word with a meaning different from the dictionary; say literal meaning → real meaning)\n")
-            append("If there is nothing special, write exactly: NOTE: -")
+            append("Example\n")
+            append("Russian: «Ни пуха ни пера!»\n")
+            append("TRANSLATION: Break a leg!\n")
+            append("NOTE: «ни пуха ни пера» = literally \"neither down nor feather\" → \"good luck\" (old hunters' saying)\n\n")
+            append("Now translate this line\n")
+            append("Russian: «").append(ru).append("»\n")
+            if (!machine.isNullOrBlank()) append("Rough machine translation (may be wrong): «").append(machine).append("»\n")
+            append("Answer in ").append(l).append(", in exactly this format:\n")
+            append("TRANSLATION: <one natural line in $l, same tone; slang stays slang>\n")
+            append("NOTE: <only for an idiom, slang, proverb, cultural reference, wordplay, swear word or sound effect: ")
+            append("«Russian words» = literally \"…\" → real meaning>\n")
+            append("At most 2 NOTE lines. If there is nothing special, write exactly: NOTE: -")
         }
+    }
+
+    fun balloonPrompt(lines: List<String>, out: String): String {
+        val l = langName[out] ?: "English"
+        return buildString {
+            append("Speech balloons from one comic page, in reading order. They are one conversation: ")
+            append("use the context to choose the right meaning.\n")
+            lines.forEachIndexed { i, s -> append(i + 1).append(": «").append(s).append("»\n") }
+            append("\nAnswer in ").append(l).append(". One line per balloon, in exactly this format:\n")
+            lines.indices.forEach { append(it + 1).append(": <natural $l translation>\n") }
+        }
+    }
+
+    /** Kiril harf oranı: modelin Rusça yazıp yazmadığını anlamak için. */
+    fun cyrRatio(s: String): Double {
+        val letters = s.count { it.isLetter() }
+        if (letters == 0) return 0.0
+        return s.count { it in 'А'..'я' || it == 'Ё' || it == 'ё' }.toDouble() / letters
     }
 
     fun parse(text: String, source: String): Result {
@@ -41,8 +73,28 @@ object Notes {
                 natural != null && line.isNotBlank() && notes.isNotEmpty() -> notes[notes.size - 1] = notes.last() + " " + line
             }
         }
-        if (natural == null && notes.isEmpty() && text.isNotBlank()) notes += text.trim().take(400)
         return Result(natural, notes.take(3), source)
+    }
+
+    /** Kalıba uyuyor mu? Çeviri yoksa ya da Rusça yazılmışsa reddedilir; Rusça not satırları atılır. */
+    fun validate(r: Result): Result? {
+        val n = r.natural ?: return null
+        if (cyrRatio(n) > 0.3) return null
+        return r.copy(notes = r.notes.filter { cyrRatio(it) < 0.5 }.take(2))
+    }
+
+    fun parseBalloons(text: String, count: Int): List<String>? {
+        val m = mutableMapOf<Int, String>()
+        for (raw in text.lines()) {
+            val g = Regex("""^\s*\**(\d+)\**\s*[:.)\-]\s*(.+)$""").find(raw) ?: continue
+            val i = g.groupValues[1].toInt()
+            val s = g.groupValues[2].trim().trim('*', ' ', '«', '»', '"').trim()
+            if (i in 1..count && s.isNotBlank() && i !in m) m[i] = s
+        }
+        if (m.size < count) return null
+        val list = (1..count).map { m.getValue(it) }
+        if (list.any { cyrRatio(it) > 0.3 }) return null
+        return list
     }
 
     /** Kullanılabilir kaynaklar, denenecek sırayla. */
@@ -57,22 +109,57 @@ object Notes {
     fun auto(ctx: Context) = prefs(ctx).getBoolean("aiAuto", false)
     fun set(ctx: Context, k: String, v: Boolean) = prefs(ctx).edit().putBoolean(k, v).apply()
 
-    /** Sırayla dener; ilk başarılı cevabı döndürür. Hepsi başarısızsa son hatayı fırlatır. */
-    suspend fun ask(ctx: Context, ru: String, machine: String?, lang: String, onTry: (String) -> Unit = {}): Result {
+    private fun label(s: String) = if (s == "local") LocalLlm.NAME else Cloud.PROVIDERS.first { it.id == s }.label
+
+    /**
+     * Kaynakları sırayla dener. [out]: modelin yazacağı dil (telefondaki model: hep İngilizce).
+     * [accept] cevabı kabul ederse sonucu döndürür; etmezse sıradaki kaynak.
+     */
+    private suspend fun <T> run(
+        ctx: Context, lang: String, maxTokens: Int, onTry: (String) -> Unit,
+        user: (out: String) -> String, accept: suspend (text: String, out: String, label: String) -> T?,
+    ): T {
         val list = sources(ctx)
         if (list.isEmpty()) error("Yapay zeka kaynağı yok. Ana ekran › Yapay zeka: modeli indir ya da bir anahtar gir.")
-        val user = prompt(ru, machine, lang)
         var last: Throwable? = null
         for (s in list) {
-            val label = if (s == "local") LocalLlm.NAME else Cloud.PROVIDERS.first { it.id == s }.label
-            onTry(label)
+            val lb = label(s)
+            onTry(lb)
+            val out = if (s == "local") "en" else lang
             val r = runCatching {
-                if (s == "local") LocalLlm.ask(ctx, SYSTEM, user)
-                else Cloud.ask(ctx, Cloud.PROVIDERS.first { it.id == s }, SYSTEM, user)
+                val text = if (s == "local") LocalLlm.ask(ctx, SYSTEM, user(out), maxTokens)
+                else Cloud.ask(ctx, Cloud.PROVIDERS.first { it.id == s }, SYSTEM, user(out))
+                accept(text, out, lb) ?: error("$lb anlamsız cevap verdi")
             }
-            r.onSuccess { if (it.isNotBlank()) return parse(it, label) }
+            r.onSuccess { return it }
             last = r.exceptionOrNull() ?: last
         }
         throw last ?: IllegalStateException("Boş cevap")
     }
+
+    /** Tek cümle: uyarlanmış çeviri + notlar. */
+    suspend fun ask(ctx: Context, ru: String, machine: String?, lang: String, onTry: (String) -> Unit = {}): Result =
+        run(ctx, lang, 320, onTry,
+            user = { out -> prompt(ru, machine?.takeIf { out == lang }, out) },
+            accept = { text, out, lb ->
+                validate(parse(text, lb))?.let { r ->
+                    if (out == lang) r
+                    else r.copy(
+                        natural = r.natural?.let { Translator.fromEnglish(it, lang) },
+                        notes = r.notes.map { Translator.fromEnglish(it, lang) },
+                    )
+                }
+            },
+        )
+
+    /** Tüm ekran: bütün baloncuklar tek konuşma olarak, bağlama göre uyarlanmış çeviri. */
+    suspend fun askBalloons(ctx: Context, lines: List<String>, lang: String, onTry: (String) -> Unit = {}): Pair<List<String>, String> =
+        run(ctx, lang, (lines.size * 70 + 40).coerceAtMost(1200), onTry,
+            user = { out -> balloonPrompt(lines, out) },
+            accept = { text, out, lb ->
+                parseBalloons(text, lines.size)?.let { list ->
+                    (if (out == lang) list else list.map { Translator.fromEnglish(it, lang) }) to lb
+                }
+            },
+        )
 }

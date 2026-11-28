@@ -75,6 +75,7 @@ import app.puzyr.store.History
 import app.puzyr.translate.Translator
 import app.puzyr.translate.Translit
 import app.puzyr.ui.Axon
+import app.puzyr.ui.S
 import app.puzyr.ui.AxonTheme
 import app.puzyr.ui.GhostButton
 import app.puzyr.ui.Hairline
@@ -130,7 +131,7 @@ class CaptureActivity : ComponentActivity() {
 
     private fun speak(text: String) {
         if (!ttsReady) {
-            Toast.makeText(this, "Rusça ses paketi yok: Ayarlar › Metin okuma › Rusça indir", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, S("Rusça ses paketi yok: Ayarlar › Metin okuma › Rusça indir"), Toast.LENGTH_LONG).show()
             return
         }
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "puzyr")
@@ -194,7 +195,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
         val translit = Translit.text(ru) { Dictionary.stressOf(Dictionary.lookup(it)) }
         val translation = runCatching {
             History.findTranslation(ctx, ru, lang) ?: run {
-                busy = "Çevriliyor…"
+                busy = S("Çevriliyor…")
                 Translator.translate(ru, lang)
             }
         }
@@ -207,6 +208,8 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
             val meaning = History.findWord(ctx, key, lang)
                 ?: (if (lang == "en") first?.lemma?.en?.substringBefore(';')?.takeIf { it.isNotBlank() } else null)
                 ?: runCatching { Translator.translate(key, lang) }.getOrNull()
+                    // sözlükte yok ve çeviri aynısını döndürdü: büyük ihtimalle bir isim
+                    ?.let { if (a.isEmpty() && it.trim().trimEnd('.', '!', '?').equals(w, true)) S("sözlükte yok · muhtemelen isim") else it }
             WordInfo(
                 form = w,
                 translit = Translit.word(w, Dictionary.stressOf(a)),
@@ -228,7 +231,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
         return Reading(
             ru, translit, translation.getOrNull(), glosses, conf, fromCache,
             error = translation.exceptionOrNull()?.let {
-                "Çeviri yapılamadı. İlk kullanımda dil paketi için internet gerekir. (${it.message})"
+                S("Çeviri yapılamadı. İlk kullanımda dil paketi için internet gerekir. (%s)").format(it.message)
             },
         )
     }
@@ -236,7 +239,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
     fun process(bmp: Bitmap, full: Boolean, overrideText: String? = null) {
         scope.launch {
             reading = null
-            busy = "Okunuyor…"
+            busy = S("Okunuyor…")
             val hash = History.dHash(bmp)
             val r = runCatching {
                 if (overrideText != null) {
@@ -248,11 +251,11 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                         val o = Ocr.read(ctx, bmp, full)
                         val ru = TextCleaner.clean(o.raw)
                         if (ru.isBlank()) Reading("", "", null, emptyList(), o.confidence, false,
-                            "Yazı bulunamadı. Kutuyu sadece yazının etrafına çiz.")
+                            S("Yazı bulunamadı. Kutuyu sadece yazının etrafına çiz."))
                         else explain(ru, o.confidence, hash, false)
                     }
                 }
-            }.getOrElse { Reading("", "", null, emptyList(), 0, false, "Hata: ${it.message}") }
+            }.getOrElse { Reading("", "", null, emptyList(), 0, false, S("Hata: %s").format(it.message)) }
             reading = r
             busy = null
         }
@@ -277,9 +280,9 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
     fun findAll() {
         scope.launch {
             reading = null; active = null; balloons = null; balloonTr = emptyMap()
-            busy = "Yazılar aranıyor…"
+            busy = S("Yazılar aranıyor…")
             val found = runCatching {
-                TextFinder.find(ctx, shot) { i, n -> busy = "Okunuyor $i/$n…" }
+                TextFinder.find(ctx, shot) { i, n -> busy = S("Okunuyor %d/%d…").format(i, n) }
             }.getOrElse { emptyList() }
             busy = null
             if (found.isEmpty()) { selection = shot to true; process(shot, true); return@launch }
@@ -303,6 +306,32 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
             manualOrder = if (b.no in manualOrder) manualOrder - b.no else manualOrder + b.no
             if (manualOrder.size == (balloons?.size ?: 0)) numbering = false
         } else openBalloon(b)
+    }
+
+    // Tüm ekran: sıra belli olunca bütün baloncuklar yapay zekayla, tek konuşma olarak uyarlanır
+    var aiTr by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var aiState by remember { mutableStateOf<String?>(null) }
+    var aiRunning by remember { mutableStateOf(false) }
+    val orderKey = ordered.map { it.no to it.ru }
+    LaunchedEffect(orderKey, numbering, lang) {
+        aiTr = emptyMap(); aiState = null; aiRunning = false
+        if (numbering || ordered.isEmpty()) return@LaunchedEffect
+        if (ordered.none { app.puzyr.ai.Notes.worthAsking(it.ru) }) return@LaunchedEffect
+        if (app.puzyr.ai.Notes.sources(ctx).isEmpty()) return@LaunchedEffect
+        val todo = ordered
+        val key = lang + "\u001F" + todo.joinToString("\u001F") { it.ru }
+        val hit = balloonAiCache[key] ?: run {
+            aiRunning = true; aiState = S("Hazırlanıyor…")
+            runCatching {
+                app.puzyr.ai.Notes.askBalloons(ctx, todo.map { it.ru }, lang) { aiState = S("%s uyarlıyor…").format(it) }
+            }.onFailure { aiState = S("Yapay zeka çevirisi alınamadı: %s").format(it.message) }
+                .getOrNull()?.also { balloonAiCache[key] = it }
+        }
+        aiRunning = false
+        if (hit != null) {
+            aiTr = todo.zip(hit.first).associate { (b, s) -> b.no to s }
+            aiState = S("Uyarlanmış çeviri · %s").format(hit.second)
+        }
     }
 
     LaunchedEffect(lang) {
@@ -381,7 +410,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
 
         if (start == null && balloons == null) {
             Text(
-                "Çevirmek istediğin yazının etrafına bir kutu çiz",
+                S("Çevirmek istediğin yazının etrafına bir kutu çiz"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Axon.Encre,
                 modifier = Modifier
@@ -459,16 +488,16 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                                 )
                                 Spacer(Modifier.height(12.dp))
                                 if (!numbering) BalloonList(
-                                    ordered, balloonTr,
+                                    ordered, balloonTr, aiTr, aiState, aiRunning,
                                     onOpen = { openBalloon(it) },
                                     onCollectAll = {
                                         ordered.forEach { b -> parts = Collector.add(ctx, b.ru, Bitmap.createBitmap(shot, b.rect.left, b.rect.top, b.rect.width(), b.rect.height())) }
-                                        Toast.makeText(ctx, "${ordered.size} baloncuk biriktirildi", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(ctx, S("%d baloncuk biriktirildi").format(ordered.size), Toast.LENGTH_SHORT).show()
                                     },
                                 )
                             } else {
                                 Text(
-                                    "← Bütün baloncuklar", style = MaterialTheme.typography.labelLarge, color = Axon.Halo,
+                                    S("← Bütün baloncuklar"), style = MaterialTheme.typography.labelLarge, color = Axon.Halo,
                                     modifier = Modifier.clickable { active = null; reading = null }.padding(vertical = 6.dp),
                                 )
                                 Spacer(Modifier.height(8.dp))
@@ -483,12 +512,18 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                             ResultPanel(
                                 r, lang,
                                 onLang = { lang = it; Translator.setTargetLang(ctx, it) },
-                                onRetranslate = { text -> selection?.let { process(it.first, it.second, text) } },
+                                onRetranslate = { text ->
+                                    selection?.let { s ->
+                                        // düzeltme = OCR eğitim örneği (1.0 için)
+                                        if (!s.second) runCatching { app.puzyr.store.Training.save(ctx, s.first, r.ru, text) }
+                                        process(s.first, s.second, text)
+                                    }
+                                },
                                 onCollect = { text ->
                                     if (text.isNotBlank()) {
                                         parts = Collector.add(ctx, text, selection?.first)
                                         reading = null
-                                        Toast.makeText(ctx, "${parts.size}. parça saklandı. Sonraki sayfada baloncuğa dokun.", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(ctx, S("%d. parça saklandı. Sonraki sayfada baloncuğa dokun.").format(parts.size), Toast.LENGTH_SHORT).show()
                                     }
                                 },
                                 speak = speak,
@@ -501,12 +536,12 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    GhostButton("Kapat", onClick = onClose)
-                    GhostButton("Tüm ekran", onClick = {
+                    GhostButton(S("Kapat"), onClick = onClose)
+                    GhostButton(S("Tüm ekran"), onClick = {
                         start = null; end = null
                         findAll()
                     }, enabled = busy == null)
-                    PrimaryButton("Çevir", onClick = {
+                    PrimaryButton(S("Çevir"), onClick = {
                         cropFromView()?.let { selection = it to false; process(it, false) }
                     }, enabled = start != null && busy == null, modifier = Modifier.weight(1f))
                 }
@@ -534,19 +569,19 @@ private fun ResultPanel(
     fun copy(label: String, text: String) {
         val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
         cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
-        Toast.makeText(ctx, "$label kopyalandı", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, S("%s kopyalandı").format(label), Toast.LENGTH_SHORT).show()
     }
     fun Modifier.copyOnLongPress(label: String, text: String) =
         combinedClickable(onClick = {}, onLongClick = { copy(label, text) })
 
     if (r.ru.isBlank()) {
-        Text(r.error ?: "Yazı bulunamadı.", style = t.bodyMedium, color = Axon.Cendre)
+        Text(r.error ?: S("Yazı bulunamadı."), style = t.bodyMedium, color = Axon.Cendre)
         return
     }
 
     // 1) Çeviri en üstte: en çok bakılan şey
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Label("Çeviri", Modifier.weight(1f))
+        Label(S("Çeviri"), Modifier.weight(1f))
         Translator.LANGS.forEach { (code, _) ->
             val sel = code == lang
             Text(
@@ -560,24 +595,27 @@ private fun ResultPanel(
     Text(
         r.translation ?: r.error ?: "", style = t.bodyLarge,
         color = if (r.translation != null) Axon.Encre else Axon.Cendre,
-        modifier = Modifier.fillMaxWidth().copyOnLongPress("Çeviri", r.translation ?: ""),
+        modifier = Modifier.fillMaxWidth().copyOnLongPress(S("Çeviri"), r.translation ?: ""),
     )
 
     // 1b) Yapay zeka notu: deyim/argo/atasözü + doğal çeviri (önbellekten ya da istek üzerine)
-    Spacer(Modifier.height(14.dp))
-    AiNotes(r.ru, r.translation, lang)
+    // tek kelime (isim, ünlem…): yapay zekaya gerek yok, anlamı Kelimeler'de
+    if (app.puzyr.ai.Notes.worthAsking(r.ru)) {
+        Spacer(Modifier.height(14.dp))
+        AiNotes(r.ru, r.translation, lang)
+    }
 
     // 2) Rusça (düzeltilebilir; uzun basınca seçip kopyalanır)
     Spacer(Modifier.height(18.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Label("Rusça", Modifier.weight(1f))
-        if (r.fromCache) { Text("önbellekten", style = t.labelMedium, color = Axon.Cendre); Spacer(Modifier.width(12.dp)) }
+        Label(S("Rusça"), Modifier.weight(1f))
+        if (r.fromCache) { Text(S("önbellekten"), style = t.labelMedium, color = Axon.Cendre); Spacer(Modifier.width(12.dp)) }
         Text(
-            "Kopyala", style = t.labelLarge, color = Axon.Cendre,
-            modifier = Modifier.clickable { copy("Rusça", edited) }.padding(vertical = 4.dp, horizontal = 6.dp),
+            S("Kopyala"), style = t.labelLarge, color = Axon.Cendre,
+            modifier = Modifier.clickable { copy(S("Rusça"), edited) }.padding(vertical = 4.dp, horizontal = 6.dp),
         )
         Text(
-            "Dinle", style = t.labelLarge, color = Axon.Halo,
+            S("Dinle"), style = t.labelLarge, color = Axon.Halo,
             modifier = Modifier.clickable { speak(edited) }.padding(vertical = 4.dp, horizontal = 6.dp),
         )
     }
@@ -591,18 +629,18 @@ private fun ResultPanel(
     )
     if (r.confidence in 1..59) {
         Spacer(Modifier.height(6.dp))
-        Text("Okuma emin değil (%${r.confidence}). Yanlış harf varsa yukarıda düzelt.", style = t.bodySmall, color = Axon.Cendre)
+        Text(S("Okuma emin değil (%%%d). Yanlış harf varsa yukarıda düzelt.").format(r.confidence), style = t.bodySmall, color = Axon.Cendre)
     }
     if (edited != r.ru) {
         Spacer(Modifier.height(8.dp))
-        GhostButton("Düzeltilmiş metni çevir", onClick = { onRetranslate(edited.trim()) })
+        GhostButton(S("Düzeltilmiş metni çevir"), onClick = { onRetranslate(edited.trim()) })
     }
 
     // 3) Okunuş
     Spacer(Modifier.height(18.dp))
-    Label("Okunuş · vurgulu hece büyük harf")
+    Label(S("Okunuş · vurgulu hece büyük harf"))
     Spacer(Modifier.height(4.dp))
-    Text(r.translit, style = t.bodyMedium, color = Axon.Encre, modifier = Modifier.fillMaxWidth().copyOnLongPress("Okunuş", r.translit))
+    Text(r.translit, style = t.bodyMedium, color = Axon.Encre, modifier = Modifier.fillMaxWidth().copyOnLongPress(S("Okunuş"), r.translit))
 
     // 4) Kelimeler (açılır/kapanır)
     if (r.words.isNotEmpty()) {
@@ -613,8 +651,8 @@ private fun ResultPanel(
             }.padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Label("Kelimeler · ${r.words.size}", Modifier.weight(1f))
-            Text(if (wordsOpen) "Gizle" else "Göster", style = t.labelMedium, color = Axon.Halo)
+            Label(S("Kelimeler · %d").format(r.words.size), Modifier.weight(1f))
+            Text(if (wordsOpen) S("Gizle") else S("Göster"), style = t.labelMedium, color = Axon.Halo)
         }
         if (wordsOpen) {
             Spacer(Modifier.height(4.dp))
@@ -622,7 +660,7 @@ private fun ResultPanel(
                 if (i > 0) Hairline()
                 val all = listOfNotNull(w.form, w.translit, w.meaning, w.lemma?.let { "sözlükte: $it" }, w.grammar).joinToString("\n")
                 Column(
-                    Modifier.fillMaxWidth().copyOnLongPress("Kelime", all).padding(vertical = 10.dp),
+                    Modifier.fillMaxWidth().copyOnLongPress(S("Kelime"), all).padding(vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -632,7 +670,7 @@ private fun ResultPanel(
                         }
                         Text(w.meaning ?: "—", style = t.bodyMedium, color = Axon.Encre, modifier = Modifier.weight(1f))
                     }
-                    w.lemma?.let { Text("sözlükte: $it", style = t.bodySmall, color = Axon.Halo) }
+                    w.lemma?.let { Text(S("sözlükte: %s").format(it), style = t.bodySmall, color = Axon.Halo) }
                     w.grammar?.let { Text(it, style = t.bodySmall, color = Axon.Cendre) }
                 }
             }
@@ -640,10 +678,10 @@ private fun ResultPanel(
     }
 
     Spacer(Modifier.height(16.dp))
-    GhostButton("Biriktir · cümle sonraki sayfada devam ediyor", onClick = { onCollect(edited.trim()) }, modifier = Modifier.fillMaxWidth())
+    GhostButton(S("Biriktir · cümle sonraki sayfada devam ediyor"), onClick = { onCollect(edited.trim()) }, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(12.dp))
     Text(
-        "Uzun bas: kopyala. Sözlük: OpenRussian.org (CC BY-SA).",
+        S("Uzun bas: kopyala. Sözlük: OpenRussian.org (CC BY-SA)."),
         style = t.bodySmall, color = Axon.Cendre,
     )
 }
@@ -659,9 +697,9 @@ private fun CollectedPanel(
 ) {
     val t = MaterialTheme.typography
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Label("Biriken parçalar · ${parts.size}", Modifier.weight(1f))
+        Label(S("Biriken parçalar · %d").format(parts.size), Modifier.weight(1f))
         Text(
-            "Temizle", style = t.labelMedium, color = Axon.Cendre,
+            S("Temizle"), style = t.labelMedium, color = Axon.Cendre,
             modifier = Modifier.clickable(onClick = onClear).padding(horizontal = 4.dp, vertical = 4.dp),
         )
     }
@@ -690,7 +728,7 @@ private fun CollectedPanel(
         }
     }
     Spacer(Modifier.height(10.dp))
-    PrimaryButton("Birlikte çevir", onClick = onTranslate, enabled = parts.isNotEmpty(), modifier = Modifier.fillMaxWidth())
+    PrimaryButton(S("Birlikte çevir"), onClick = onTranslate, enabled = parts.isNotEmpty(), modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -709,16 +747,30 @@ private fun Label(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = Axon.Cendre, modifier = modifier)
 }
 
+/** Aynı sayfa tekrar açılınca yapay zekaya yeniden sorulmasın (dil + baloncuklar → çeviriler, kaynak). */
+private val balloonAiCache = mutableMapOf<String, Pair<List<String>, String>>()
+
 /** Tüm ekranda bulunan baloncuklar: numara, Rusça, çeviri. Dokun → ayrıntı. */
 @Composable
 private fun BalloonList(
     list: List<Balloon>,
     tr: Map<Int, String>,
+    ai: Map<Int, String>,
+    aiState: String?,
+    aiRunning: Boolean,
     onOpen: (Balloon) -> Unit,
     onCollectAll: () -> Unit,
 ) {
     val t = MaterialTheme.typography
-    Label("Bulunan baloncuklar · ${list.size} · ayrıntı için dokun")
+    Label(S("Bulunan baloncuklar · %d · ayrıntı için dokun").format(list.size))
+    aiState?.let {
+        Spacer(Modifier.height(4.dp))
+        Text(it, style = t.labelMedium, color = if (ai.isNotEmpty()) Axon.Halo else Axon.Cendre)
+        if (aiRunning) {
+            Spacer(Modifier.height(4.dp))
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Axon.Halo, trackColor = Axon.Trait)
+        }
+    }
     Spacer(Modifier.height(6.dp))
     list.forEachIndexed { i, b ->
         if (i > 0) Hairline()
@@ -728,13 +780,17 @@ private fun BalloonList(
         ) {
             Text((i + 1).toString(), style = t.titleMedium, color = Axon.Halo, modifier = Modifier.width(22.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(tr[b.no] ?: "Çevriliyor…", style = t.bodyMedium, color = if (tr[b.no] != null) Axon.Encre else Axon.Cendre)
+                val line = ai[b.no] ?: tr[b.no]
+                Text(line ?: S("Çevriliyor…"), style = t.bodyMedium, color = if (line != null) Axon.Encre else Axon.Cendre)
+                // yapay zeka uyarladıysa makine çevirisi küçük, altta
+                if (ai[b.no] != null && tr[b.no] != null && tr[b.no] != ai[b.no])
+                    Text(S("Makine: %s").format(tr[b.no]), style = t.bodySmall, color = Axon.Cendre)
                 Text(b.ru, style = t.bodySmall, color = Axon.Cendre, maxLines = 3)
             }
         }
     }
     Spacer(Modifier.height(10.dp))
-    GhostButton("Hepsini sırayla biriktir", onClick = onCollectAll, modifier = Modifier.fillMaxWidth())
+    GhostButton(S("Hepsini sırayla biriktir"), onClick = onCollectAll, modifier = Modifier.fillMaxWidth())
 }
 
 /** Sıra seçimi: Otomatik · Sağdan sola · Elle. Elle seçilince kullanıcı baloncuklara dokunarak numaralar. */
@@ -749,7 +805,7 @@ private fun OrderBar(
     onReset: () -> Unit,
 ) {
     val t = MaterialTheme.typography
-    Label("Sıra numaraları")
+    Label(S("Sıra numaraları"))
     Spacer(Modifier.height(6.dp))
     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     androidx.compose.foundation.layout.FlowRow(
@@ -760,7 +816,7 @@ private fun OrderBar(
             val sel = m == mode
             val shape = RoundedCornerShape(8.dp)
             Text(
-                m.label, style = t.labelLarge,
+                S(m.label), style = t.labelLarge,
                 color = if (sel) Axon.Vide else Axon.Encre,
                 modifier = Modifier
                     .background(if (sel) Axon.Halo else Axon.Graphite, shape)
@@ -774,16 +830,16 @@ private fun OrderBar(
         Spacer(Modifier.height(10.dp))
         if (numbering) {
             Text(
-                "Okuma sırasına göre ekrandaki baloncuklara dokun ($done/$total). Yanlış dokunduysan aynı baloncuğa tekrar dokun.",
+                S("Okuma sırasına göre ekrandaki baloncuklara dokun (%d/%d). Yanlış dokunduysan aynı baloncuğa tekrar dokun.").format(done, total),
                 style = t.bodySmall, color = Axon.Cendre,
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GhostButton("Sıfırla", onClick = onReset)
-                PrimaryButton("Bitti", onClick = onFinish, modifier = Modifier.weight(1f))
+                GhostButton(S("Sıfırla"), onClick = onReset)
+                PrimaryButton(S("Bitti"), onClick = onFinish, modifier = Modifier.weight(1f))
             }
         } else {
-            GhostButton("Yeniden numarala", onClick = onReset)
+            GhostButton(S("Yeniden numarala"), onClick = onReset)
         }
     }
 }
@@ -796,22 +852,22 @@ private fun AiNotes(ru: String, machine: String?, lang: String) {
     val scope = rememberCoroutineScope()
     val t = MaterialTheme.typography
     var result by remember(ru, lang) {
-        mutableStateOf(History.findNotes(ctx, ru, lang)?.let { (s, n, l) -> app.puzyr.ai.Notes.Result(n, l, s) })
+        // eski sürümlerden kalan bozuk notlar (Rusça yazılmış vb.) kabul edilmez, yeniden sorulur
+        mutableStateOf(History.findNotes(ctx, ru, lang)?.let { (s, n, l) -> app.puzyr.ai.Notes.validate(app.puzyr.ai.Notes.Result(n, l, s)) })
     }
     var status by remember(ru, lang) { mutableStateOf<String?>(null) }
     var running by remember(ru, lang) { mutableStateOf(false) }
     val available = remember { app.puzyr.ai.Notes.sources(ctx).isNotEmpty() }
-
     fun request() {
         if (running) return
-        running = true; status = "Hazırlanıyor…"
+        running = true; status = S("Hazırlanıyor…")
         scope.launch {
-            runCatching { app.puzyr.ai.Notes.ask(ctx, ru, machine, lang) { status = "$it düşünüyor…" } }
+            runCatching { app.puzyr.ai.Notes.ask(ctx, ru, machine, lang) { status = S("%s düşünüyor…").format(it) } }
                 .onSuccess { r ->
                     result = r; status = null
                     History.saveNotes(ctx, ru, lang, r.source, r.natural, r.notes)
                 }
-                .onFailure { status = "Not alınamadı: ${it.message}" }
+                .onFailure { status = S("Not alınamadı: %s").format(it.message) }
             running = false
         }
     }
@@ -821,7 +877,7 @@ private fun AiNotes(ru: String, machine: String?, lang: String) {
     }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Label("Notlar", Modifier.weight(1f))
+        Label(S("Notlar"), Modifier.weight(1f))
         result?.let { Text(it.source, style = t.labelMedium, color = Axon.Cendre) }
     }
     Spacer(Modifier.height(4.dp))
@@ -829,16 +885,16 @@ private fun AiNotes(ru: String, machine: String?, lang: String) {
     when {
         r != null -> {
             r.natural?.let {
-                Text("Doğal çeviri", style = t.bodySmall, color = Axon.Cendre)
+                Text(S("Doğal çeviri"), style = t.bodySmall, color = Axon.Cendre)
                 Text(it, style = t.bodyLarge, color = Axon.Encre,
                     modifier = Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = {
                         ctx.getSystemService(android.content.ClipboardManager::class.java)
-                            .setPrimaryClip(android.content.ClipData.newPlainText("Çeviri", it))
-                        Toast.makeText(ctx, "Kopyalandı", Toast.LENGTH_SHORT).show()
+                            .setPrimaryClip(android.content.ClipData.newPlainText(S("Çeviri"), it))
+                        Toast.makeText(ctx, S("Kopyalandı"), Toast.LENGTH_SHORT).show()
                     }))
                 Spacer(Modifier.height(6.dp))
             }
-            if (r.notes.isEmpty()) Text("Özel bir ifade yok.", style = t.bodySmall, color = Axon.Cendre)
+            if (r.notes.isEmpty()) Text(S("Özel bir ifade yok."), style = t.bodySmall, color = Axon.Cendre)
             r.notes.forEach { Text("• $it", style = t.bodyMedium, color = Axon.Encre) }
         }
         running -> {
@@ -847,12 +903,12 @@ private fun AiNotes(ru: String, machine: String?, lang: String) {
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = Axon.Halo, trackColor = Axon.Trait)
         }
         !available -> Text(
-            "Yapay zeka kurulmadı. Ana ekran › Yapay zeka ayarları: modeli indir ya da ücretsiz bir anahtar gir.",
+            S("Yapay zeka kurulmadı. Ana ekran › Yapay zeka ayarları: modeli indir ya da ücretsiz bir anahtar gir."),
             style = t.bodySmall, color = Axon.Cendre,
         )
         else -> {
             status?.let { Text(it, style = t.bodySmall, color = Axon.Cendre); Spacer(Modifier.height(6.dp)) }
-            GhostButton("Deyim / argo notu iste", onClick = { request() })
+            GhostButton(S("Deyim / argo notu iste"), onClick = { request() })
         }
     }
 }

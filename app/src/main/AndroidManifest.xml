@@ -32,6 +32,7 @@
         <uses-native-library android:name="libvndksupport.so" android:required="false" />
 
         <activity android:name=".ai.AiActivity" android:exported="false" />
+        <activity android:name=".history.HistoryActivity" android:exported="false" />
 
         <activity
             android:name=".capture.CaptureActivity"

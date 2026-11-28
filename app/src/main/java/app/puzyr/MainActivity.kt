@@ -52,6 +52,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import app.puzyr.bubble.BubbleService
 import app.puzyr.translate.Translator
 import app.puzyr.ui.Axon
+import app.puzyr.ui.S
 import app.puzyr.ui.AxonTheme
 import app.puzyr.ui.GhostButton
 import app.puzyr.ui.Hairline
@@ -133,10 +134,10 @@ private fun HomeScreen() {
         Text("Puzyr", style = MaterialTheme.typography.headlineSmall, color = Axon.Encre)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Rusça çizgi roman okurken baloncuğa dokun, yazıyı seç.",
+            S("Rusça çizgi roman okurken baloncuğa dokun, yazıyı seç."),
             style = MaterialTheme.typography.bodyMedium, color = Axon.Cendre,
         )
-        Text("Sürüm ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = Axon.Cendre)
+        Text(S("Sürüm %s").format(BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodySmall, color = Axon.Cendre)
 
         update?.let { info ->
             Spacer(Modifier.height(20.dp))
@@ -147,7 +148,7 @@ private fun HomeScreen() {
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Güncelleme var · ${info.version}", style = MaterialTheme.typography.titleMedium, color = Axon.Halo)
+                Text(S("Güncelleme var · %s").format(info.version), style = MaterialTheme.typography.titleMedium, color = Axon.Halo)
                 if (info.notes.isNotBlank()) {
                     Text(info.notes.take(500), style = MaterialTheme.typography.bodySmall, color = Axon.Encre)
                 }
@@ -158,7 +159,7 @@ private fun HomeScreen() {
                         color = Axon.Halo, trackColor = Axon.Trait,
                     )
                 } else {
-                    PrimaryButton(if (installOk) "Güncelle" else "Kurulum izni ver", onClick = {
+                    PrimaryButton(if (installOk) S("Güncelle") else S("Kurulum izni ver"), onClick = {
                         if (!installOk) {
                             ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
                             return@PrimaryButton
@@ -168,7 +169,7 @@ private fun HomeScreen() {
                         scope.launch {
                             runCatching { UpdateChecker.download(ctx, info) { progress = it } }
                                 .onSuccess { UpdateChecker.install(ctx, it) }
-                                .onFailure { updateError = "İndirme başarısız: ${it.message}" }
+                                .onFailure { updateError = S("İndirme başarısız: %s").format(it.message) }
                             progress = null
                         }
                     }, modifier = Modifier.fillMaxWidth())
@@ -177,90 +178,104 @@ private fun HomeScreen() {
             }
         }
 
-        Section("Kurulum")
-        PermissionRow("Diğer uygulamaların üzerinde göster", "Baloncuğun ekranda durması için.", overlayOk) {
+        Section(S("Kurulum"))
+        PermissionRow(S("Diğer uygulamaların üzerinde göster"), S("Baloncuğun ekranda durması için."), overlayOk) {
             ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
         }
         Hairline()
-        PermissionRow("Bildirimler", "Baloncuk açıkken bildirimde görünür.", notifOk) {
+        PermissionRow(S("Bildirimler"), S("Baloncuk açıkken bildirimde görünür."), notifOk) {
             if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         Hairline()
-        PermissionRow("Güncellemeleri kurma", "Havadan gelen güncellemeler için.", installOk) {
+        PermissionRow(S("Güncellemeleri kurma"), S("Havadan gelen güncellemeler için."), installOk) {
             ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
         }
         Hairline()
         Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Xiaomi / Poco (HyperOS)", style = MaterialTheme.typography.titleSmall, color = Axon.Encre)
             Text(
-                "Uygulama ayarları › Diğer izinler: \"Arka planda açılır pencereler\" ve \"Otomatik başlatma\" açık olsun. " +
-                    "Pil tasarrufu: \"Kısıtlama yok\".",
+                S("Uygulama ayarları › Diğer izinler: \"Arka planda açılır pencereler\" ve \"Otomatik başlatma\" açık olsun. Pil tasarrufu: \"Kısıtlama yok\"."),
                 style = MaterialTheme.typography.bodySmall, color = Axon.Cendre,
             )
             Spacer(Modifier.height(4.dp))
-            GhostButton("Uygulama ayarlarını aç", onClick = {
+            GhostButton(S("Uygulama ayarlarını aç"), onClick = {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
             })
         }
 
-        Section("Yazı boyutu")
+        Section(S("Yazı boyutu"))
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             TextSize.OPTIONS.forEach { (v, label) ->
-                LangChip(label, selected = TextSize.scale.floatValue == v) { TextSize.set(ctx, v) }
+                LangChip(S(label), selected = TextSize.scale.floatValue == v) { TextSize.set(ctx, v) }
             }
         }
 
-        Section("Yapay zeka notları")
+        Section(S("Arayüz dili"))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            app.puzyr.ui.I18n.LANGS.forEach { (code, label) ->
+                LangChip(label, selected = app.puzyr.ui.I18n.lang.value == code) { app.puzyr.ui.I18n.set(ctx, code) }
+            }
+        }
+
+        Section(S("Geçmiş ve kelimeler"))
         Text(
-            "Deyim, argo, atasözü ve kültürel notlar. " + remember(refresh) { when {
-                app.puzyr.ai.LocalLlm.installed(ctx) -> "Telefondaki model kurulu."
-                app.puzyr.ai.Notes.sources(ctx).isNotEmpty() -> "Bulut anahtarı kayıtlı."
-                else -> "Henüz kurulmadı."
-            } },
+            S("%d kayıt").format(remember(refresh) { app.puzyr.store.History.count(ctx) }),
             style = MaterialTheme.typography.bodySmall, color = Axon.Cendre,
         )
         Spacer(Modifier.height(8.dp))
-        GhostButton("Yapay zeka ayarları", onClick = { ctx.startActivity(Intent(ctx, app.puzyr.ai.AiActivity::class.java)) })
+        GhostButton(S("Geçmişi aç"), onClick = { ctx.startActivity(Intent(ctx, app.puzyr.history.HistoryActivity::class.java)) })
 
-        Section("Baloncuk sırası (Tüm ekran)")
+        Section(S("Yapay zeka notları"))
+        Text(
+            S("Deyim, argo, atasözü ve kültürel notlar.") + " " + S(remember(refresh) { when {
+                app.puzyr.ai.LocalLlm.installed(ctx) -> "Telefondaki model kurulu."
+                app.puzyr.ai.Notes.sources(ctx).isNotEmpty() -> "Bulut anahtarı kayıtlı."
+                else -> "Henüz kurulmadı."
+            } }),
+            style = MaterialTheme.typography.bodySmall, color = Axon.Cendre,
+        )
+        Spacer(Modifier.height(8.dp))
+        GhostButton(S("Yapay zeka ayarları"), onClick = { ctx.startActivity(Intent(ctx, app.puzyr.ai.AiActivity::class.java)) })
+
+        Section(S("Baloncuk sırası (Tüm ekran)"))
         var order by remember { mutableStateOf(app.puzyr.ocr.TextFinder.loadMode(ctx)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             app.puzyr.ocr.TextFinder.OrderMode.entries.forEach { m ->
-                LangChip(m.label, selected = order == m) { order = m; app.puzyr.ocr.TextFinder.saveMode(ctx, m) }
+                LangChip(S(m.label),selected = order == m) { order = m; app.puzyr.ocr.TextFinder.saveMode(ctx, m) }
             }
         }
         Spacer(Modifier.height(8.dp))
         Text(
             when (order) {
-                app.puzyr.ocr.TextFinder.OrderMode.AUTO -> "Yukarıdan aşağı, aynı hizada soldan sağa (webtoon)."
-                app.puzyr.ocr.TextFinder.OrderMode.AUTO_RTL -> "Yukarıdan aşağı, aynı hizada sağdan sola (manga)."
-                app.puzyr.ocr.TextFinder.OrderMode.MANUAL -> "Baloncuklara okuma sırasıyla sen dokunursun."
+                app.puzyr.ocr.TextFinder.OrderMode.AUTO -> S("Yukarıdan aşağı, aynı hizada soldan sağa (webtoon).")
+                app.puzyr.ocr.TextFinder.OrderMode.AUTO_RTL -> S("Yukarıdan aşağı, aynı hizada sağdan sola (manga).")
+                app.puzyr.ocr.TextFinder.OrderMode.MANUAL -> S("Baloncuklara okuma sırasıyla sen dokunursun.")
             },
             style = MaterialTheme.typography.bodySmall, color = Axon.Cendre,
         )
 
-        Section("Rusça seslendirme")
+        Section(S("Rusça seslendirme"))
         Text(
             when (ttsState) {
-                true -> "Hazır: \"Dinle\" Rusça okur."
-                false -> "Telefonda Rusça ses yok. Ayarlar › Metin okuma › Google ses motoru › Ses verilerini yükle › Rusça."
-                null -> "Kontrol ediliyor…"
+                true -> S("Hazır: \"Dinle\" Rusça okur.")
+                false -> S("Telefonda Rusça ses yok. Ayarlar › Metin okuma › Google ses motoru › Ses verilerini yükle › Rusça.")
+                null -> S("Kontrol ediliyor…")
             },
             style = MaterialTheme.typography.bodySmall, color = Axon.Cendre,
         )
         if (ttsState == false) {
             Spacer(Modifier.height(8.dp))
-            GhostButton("Ses ayarlarını aç", onClick = {
+            GhostButton(S("Ses ayarlarını aç"), onClick = {
                 runCatching { ctx.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
                     .onFailure { runCatching { ctx.startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) } }
             })
         }
 
-        Section("Çeviri dili")
+        Section(S("Çeviri dili"))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Translator.LANGS.forEach { (code, label) ->
                 LangChip(label, selected = lang == code) { lang = code; Translator.setTargetLang(ctx, code) }
@@ -268,38 +283,38 @@ private fun HomeScreen() {
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "Çeviri telefonda yapılır. Dil paketleri ilk kullanımda bir kez iner (her biri ~30 MB).",
+            S("Çeviri telefonda yapılır. Dil paketleri ilk kullanımda bir kez iner (her biri ~30 MB)."),
             style = MaterialTheme.typography.bodySmall, color = Axon.Cendre,
         )
         Spacer(Modifier.height(8.dp))
-        GhostButton("Dil paketlerini şimdi indir", onClick = {
-            models = "İndiriliyor…"
+        GhostButton(S("Dil paketlerini şimdi indir"), onClick = {
+            models = S("İndiriliyor…")
             scope.launch {
                 models = runCatching { Translator.downloadAll() }
-                    .fold({ "Hazır: Türkçe, İngilizce, Fransızca" }, { "İndirilemedi: ${it.message}" })
+                    .fold({ S("Hazır: Türkçe, İngilizce, Fransızca") }, { S("İndirilemedi: %s").format(it.message) })
             }
         })
         models?.let { Spacer(Modifier.height(6.dp)); Text(it, style = MaterialTheme.typography.bodySmall, color = Axon.Cendre) }
 
         Spacer(Modifier.height(28.dp))
         if (running) {
-            GhostButton("Baloncuğu kapat", onClick = {
+            GhostButton(S("Baloncuğu kapat"), onClick = {
                 ctx.startService(Intent(ctx, BubbleService::class.java).setAction(BubbleService.ACTION_STOP))
                 running = false
             }, modifier = Modifier.fillMaxWidth())
         } else {
-            PrimaryButton("Baloncuğu başlat", onClick = {
+            PrimaryButton(S("Baloncuğu başlat"), onClick = {
                 val mpm = ctx.getSystemService(MediaProjectionManager::class.java)
                 projectionLauncher.launch(mpm.createScreenCaptureIntent())
             }, enabled = overlayOk && notifOk, modifier = Modifier.fillMaxWidth())
             if (!overlayOk || !notifOk) {
                 Spacer(Modifier.height(8.dp))
-                Text("Önce yukarıdaki izinleri ver.", style = MaterialTheme.typography.bodySmall, color = Axon.Cendre)
+                Text(S("Önce yukarıdaki izinleri ver."), style = MaterialTheme.typography.bodySmall, color = Axon.Cendre)
             }
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "Baloncuğu kapatmak için basılı tutup alttaki X'in üzerine bırak.",
+            S("Baloncuğu kapatmak için basılı tutup alttaki X'in üzerine bırak."),
             style = MaterialTheme.typography.bodySmall, color = Axon.Cendre,
         )
     }
@@ -338,7 +353,7 @@ private fun PermissionRow(title: String, desc: String, ok: Boolean, onFix: () ->
             Text(title, style = MaterialTheme.typography.titleSmall, color = Axon.Encre)
             Text(desc, style = MaterialTheme.typography.bodySmall, color = Axon.Cendre)
         }
-        if (ok) Text("Tamam", style = MaterialTheme.typography.labelMedium, color = Axon.Cendre)
-        else GhostButton("İzin ver", onClick = onFix)
+        if (ok) Text(S("Tamam"), style = MaterialTheme.typography.labelMedium, color = Axon.Cendre)
+        else GhostButton(S("İzin ver"), onClick = onFix)
     }
 }

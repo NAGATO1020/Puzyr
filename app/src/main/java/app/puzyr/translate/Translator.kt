@@ -49,4 +49,18 @@ object Translator {
         ensureModel(code)
         return client(code).translate(text).await()
     }
+
+    private val fromEn = mutableMapOf<String, com.google.mlkit.nl.translate.Translator>()
+
+    /** İngilizce → hedef dil. Telefondaki yapay zeka İngilizce yazar (en iyi olduğu dil), sonra buradan çevrilir. */
+    suspend fun fromEnglish(text: String, code: String): String {
+        if (text.isBlank() || code == "en") return text
+        val c = fromEn.getOrPut(code) {
+            Translation.getClient(
+                TranslatorOptions.Builder().setSourceLanguage(TranslateLanguage.ENGLISH).setTargetLanguage(mlLang(code)).build(),
+            )
+        }
+        c.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
+        return c.translate(text).await()
+    }
 }

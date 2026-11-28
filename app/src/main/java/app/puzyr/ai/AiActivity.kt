@@ -71,6 +71,9 @@ private fun AiScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val t = MaterialTheme.typography
     var tick by remember { mutableIntStateOf(0) }
+    var model by remember { mutableStateOf(LocalLlm.selected(ctx)) }
+    var hfKey by remember { mutableStateOf("") }
+    var hfSaved by remember { mutableStateOf(LocalLlm.hfToken(ctx) != null) }
     val installed = remember(tick) { LocalLlm.installed(ctx) }
     val prog = remember(tick) { LocalLlm.progress(ctx) }
     // indirme sürerken her saniye yenile
@@ -91,19 +94,53 @@ private fun AiScreen(onBack: () -> Unit) {
             style = t.bodySmall, color = Axon.Cendre,
         )
 
-        Section(S("Telefondaki model · %s").format(LocalLlm.NAME))
+        Section(S("Telefondaki model"))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LocalLlm.MODELS.forEach { m ->
+                Chip(m.name.substringBefore(" ("), selected = model.id == m.id) {
+                    LocalLlm.select(ctx, m); LocalLlm.close(); model = m; tick++
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
         Text(
-            S("İnternetsiz çalışır, ücretsiz. Bir kez indirilir: 2.5 GB. İlk not 10–20 saniye sürebilir, sonrakiler daha hızlı."),
+            if (model.id == "qwen")
+                S("İnternetsiz çalışır, ücretsiz. Bir kez indirilir: 2.5 GB. Hızlı. İngilizce düşünür, çeviriyi ML Kit yapar.")
+            else
+                S("Google'ın modeli. İnternetsiz çalışır, ücretsiz. Bir kez indirilir: 4.9 GB. Daha yavaş ama Türkçe ve Fransızcayı doğrudan yazar. En az 8 GB RAM'li telefon önerilir."),
             style = t.bodySmall, color = Axon.Cendre,
         )
+        if (model.gated && !installed) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                S("Google bu modeli lisans onayıyla veriyor (bir kez):\n1. Hugging Face'te ücretsiz hesap aç.\n2. \"Lisansı aç\" › sayfadaki lisansı kabul et.\n3. \"Anahtar al\" › New token › Read › oluştur, kopyala, aşağıya yapıştır."),
+                style = t.bodySmall, color = Axon.Encre,
+            )
+            Spacer(Modifier.height(8.dp))
+            Field(hfKey, { hfKey = it }, if (hfSaved) S("Anahtar kayıtlı · değiştirmek için yeni anahtar") else S("Hugging Face anahtarı (hf_…)"), secret = true)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GhostButton(S("Kaydet"), onClick = {
+                    if (hfKey.isNotBlank()) { LocalLlm.setHfToken(ctx, hfKey); hfKey = ""; hfSaved = true }
+                })
+                GhostButton(S("Lisansı aç"), onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(model.page))) })
+                GhostButton(S("Anahtar al"), onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LocalLlm.TOKEN_URL))) })
+            }
+        }
+        // seçili olmayan model telefonda yer kaplıyorsa silinebilsin
+        LocalLlm.MODELS.filter { it.id != model.id && LocalLlm.installed(ctx, it) }.forEach { other ->
+            Spacer(Modifier.height(8.dp))
+            GhostButton(S("%s sil (%s boşalt)").format(other.name.substringBefore(" ("), other.sizeLabel), onClick = { LocalLlm.delete(ctx, other); tick++ })
+        }
         Spacer(Modifier.height(10.dp))
+        val canDownload = !model.gated || hfSaved
         val downloading = prog != null && !installed &&
             prog.third in listOf(DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PENDING, DownloadManager.STATUS_PAUSED)
         when {
             installed -> {
                 Text(S("Kurulu"), style = t.titleSmall, color = Axon.Halo)
                 Spacer(Modifier.height(8.dp))
-                GhostButton(S("Modeli sil (2.5 GB boşalt)"), onClick = { LocalLlm.delete(ctx); tick++ })
+                GhostButton(S("Modeli sil (%s boşalt)").format(model.sizeLabel), onClick = { LocalLlm.delete(ctx); tick++ })
             }
             downloading -> {
                 val (done, total, st) = prog!!
@@ -119,11 +156,17 @@ private fun AiScreen(onBack: () -> Unit) {
             }
             else -> {
                 if (prog?.third == DownloadManager.STATUS_FAILED) {
-                    Text(S("İndirme başarısız oldu. Tekrar dene."), style = t.bodySmall, color = Axon.Cendre); Spacer(Modifier.height(8.dp))
+                    val reason = LocalLlm.failReason(ctx)
+                    Text(
+                        if (model.gated && (reason == 401 || reason == 403))
+                            S("İndirme reddedildi (%d): anahtar yanlış ya da lisans henüz kabul edilmedi.").format(reason)
+                        else S("İndirme başarısız oldu. Tekrar dene."),
+                        style = t.bodySmall, color = Axon.Cendre,
+                    ); Spacer(Modifier.height(8.dp))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryButton(S("Wi-Fi ile indir"), onClick = { LocalLlm.startDownload(ctx, wifiOnly = true); tick++ })
-                    GhostButton(S("Mobil veriyle"), onClick = { LocalLlm.startDownload(ctx, wifiOnly = false); tick++ })
+                    PrimaryButton(S("Wi-Fi ile indir"), enabled = canDownload, onClick = { LocalLlm.startDownload(ctx, wifiOnly = true); tick++ })
+                    GhostButton(S("Mobil veriyle"), enabled = canDownload, onClick = { LocalLlm.startDownload(ctx, wifiOnly = false); tick++ })
                 }
             }
         }
@@ -216,6 +259,20 @@ private fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
             ),
         )
     }
+}
+
+@Composable
+private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Text(
+        label, style = MaterialTheme.typography.labelLarge,
+        color = if (selected) Axon.Vide else Axon.Encre,
+        modifier = Modifier
+            .background(if (selected) Axon.Halo else Axon.Vide, shape)
+            .border(1.dp, if (selected) Axon.Halo else Axon.Trait, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
 }
 
 @Composable

@@ -154,6 +154,17 @@ private val EN: Map<String, String> = mapOf(
     "Makine: %s" to "Machine: %s", "%s uyarlıyor…" to "%s is adapting…",
     "Yapay zeka çevirisi alınamadı: %s" to "AI translation failed: %s", "Uyarlanmış çeviri · %s" to "Adapted translation · %s",
     "sözlükte yok · muhtemelen isim" to "not in dictionary · probably a name",
+    "Telefondaki model" to "On-device model",
+    "İnternetsiz çalışır, ücretsiz. Bir kez indirilir: 2.5 GB. Hızlı. İngilizce düşünür, çeviriyi ML Kit yapar." to
+        "Works offline, free. Downloaded once: 2.5 GB. Fast. Thinks in English; ML Kit does the translation.",
+    "Google'ın modeli. İnternetsiz çalışır, ücretsiz. Bir kez indirilir: 4.9 GB. Daha yavaş ama Türkçe ve Fransızcayı doğrudan yazar. En az 8 GB RAM'li telefon önerilir." to
+        "Google's model. Works offline, free. Downloaded once: 4.9 GB. Slower, but writes Turkish and French directly. A phone with at least 8 GB RAM is recommended.",
+    "Google bu modeli lisans onayıyla veriyor (bir kez):\n1. Hugging Face'te ücretsiz hesap aç.\n2. \"Lisansı aç\" › sayfadaki lisansı kabul et.\n3. \"Anahtar al\" › New token › Read › oluştur, kopyala, aşağıya yapıştır." to
+        "Google requires a license agreement for this model (once):\n1. Create a free Hugging Face account.\n2. \"Open license\" › accept the license on the page.\n3. \"Get key\" › New token › Read › create, copy, paste below.",
+    "Anahtar kayıtlı · değiştirmek için yeni anahtar" to "Key saved · enter a new one to change it",
+    "Hugging Face anahtarı (hf_…)" to "Hugging Face key (hf_…)", "Lisansı aç" to "Open license",
+    "%s sil (%s boşalt)" to "Delete %s (free %s)", "Modeli sil (%s boşalt)" to "Delete model (free %s)",
+    "İndirme reddedildi (%d): anahtar yanlış ya da lisans henüz kabul edilmedi." to "Download refused (%d): wrong key or license not accepted yet.",
 )
 
 private val FR: Map<String, String> = mapOf(
@@ -272,4 +283,15 @@ private val FR: Map<String, String> = mapOf(
     "Makine: %s" to "Machine : %s", "%s uyarlıyor…" to "%s adapte…",
     "Yapay zeka çevirisi alınamadı: %s" to "Traduction IA impossible : %s", "Uyarlanmış çeviri · %s" to "Traduction adaptée · %s",
     "sözlükte yok · muhtemelen isim" to "absent du dictionnaire · sans doute un nom",
+    "Telefondaki model" to "Modèle local",
+    "İnternetsiz çalışır, ücretsiz. Bir kez indirilir: 2.5 GB. Hızlı. İngilizce düşünür, çeviriyi ML Kit yapar." to
+        "Fonctionne hors ligne, gratuit. Téléchargé une fois : 2,5 Go. Rapide. Pense en anglais ; ML Kit traduit.",
+    "Google'ın modeli. İnternetsiz çalışır, ücretsiz. Bir kez indirilir: 4.9 GB. Daha yavaş ama Türkçe ve Fransızcayı doğrudan yazar. En az 8 GB RAM'li telefon önerilir." to
+        "Modèle de Google. Fonctionne hors ligne, gratuit. Téléchargé une fois : 4,9 Go. Plus lent, mais écrit directement en turc et en français. Téléphone avec au moins 8 Go de RAM conseillé.",
+    "Google bu modeli lisans onayıyla veriyor (bir kez):\n1. Hugging Face'te ücretsiz hesap aç.\n2. \"Lisansı aç\" › sayfadaki lisansı kabul et.\n3. \"Anahtar al\" › New token › Read › oluştur, kopyala, aşağıya yapıştır." to
+        "Google demande d'accepter une licence pour ce modèle (une fois) :\n1. Crée un compte Hugging Face gratuit.\n2. « Ouvrir la licence » › accepte la licence sur la page.\n3. « Obtenir une clé » › New token › Read › crée, copie, colle ci-dessous.",
+    "Anahtar kayıtlı · değiştirmek için yeni anahtar" to "Clé enregistrée · saisis-en une nouvelle pour la changer",
+    "Hugging Face anahtarı (hf_…)" to "Clé Hugging Face (hf_…)", "Lisansı aç" to "Ouvrir la licence",
+    "%s sil (%s boşalt)" to "Supprimer %s (libère %s)", "Modeli sil (%s boşalt)" to "Supprimer le modèle (libère %s)",
+    "İndirme reddedildi (%d): anahtar yanlış ya da lisans henüz kabul edilmedi." to "Téléchargement refusé (%d) : clé incorrecte ou licence pas encore acceptée.",
 )

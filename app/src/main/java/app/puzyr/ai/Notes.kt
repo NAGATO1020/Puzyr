@@ -8,8 +8,8 @@ import app.puzyr.translate.Translator
  * Uyarlanmış (kelime kelime olmayan) çeviri + deyim, argo, atasözü, kültürel gönderme, ses efekti notları.
  * Sıra: telefondaki model → Gemini → Groq → OpenRouter (anahtarı girilmiş olanlar).
  *
- * Telefondaki küçük model (Qwen3-4B) en iyi İngilizce yazar; Türkçe/Fransızca yazınca saçmalıyor.
- * Bu yüzden ona hep İngilizce yazdırılır, sonra ML Kit İngilizce → hedef dil çevirir.
+ * Telefondaki küçük model Qwen3-4B en iyi İngilizce yazar; Türkçe/Fransızca yazınca saçmalıyor.
+ * Bu yüzden ona İngilizce yazdırılır, sonra ML Kit İngilizce → hedef dil çevirir. Gemma 3n doğrudan hedef dilde yazar.
  * Cevap kalıba uymazsa (format yok, Rusça yazmış…) kabul edilmez, sıradaki kaynak denenir.
  */
 object Notes {
@@ -17,11 +17,19 @@ object Notes {
 
     private val langName = mapOf("tr" to "Turkish", "en" to "English", "fr" to "French")
 
+    /** Bütün modellere (telefondaki ve buluttaki) aynı kurallar öğretilir. */
     private const val SYSTEM =
-        "You are a professional comic book translator from Russian. Translate the MEANING, never word by word: " +
-            "adapt idioms, slang and tone so the line sounds like something a native speaker would really say in a comic. " +
-            "Names stay as they are. Never write in Russian except when quoting the Russian words in a note. " +
-            "Never invent idioms. Follow the answer format exactly and write nothing else."
+        "You are a professional comic book translator from Russian.\n" +
+            "Rules:\n" +
+            "1. Translate the MEANING, never word by word. The line must sound like something a native speaker " +
+            "would really say in a comic.\n" +
+            "2. Keep the tone: slang stays slang, a swear word becomes an equivalent swear word, polite stays polite.\n" +
+            "3. Russian idioms become an equivalent idiom of the target language, or plain words with the same meaning.\n" +
+            "4. Names of people and places stay as they are; do not translate them.\n" +
+            "5. A sound effect becomes the sound effect a reader of the target language would expect.\n" +
+            "6. Never write in Russian, except when quoting the Russian words inside a note.\n" +
+            "7. Never invent idioms or meanings. If a line is plain, give no note.\n" +
+            "8. Follow the answer format exactly. Write nothing before or after it."
 
     /** Tek kelimelik baloncuk (isim, ünlem…) için yapay zekaya gerek yok: sözlük ve çeviri yeter. */
     fun worthAsking(ru: String) = TextCleaner.words(ru).size >= 2
@@ -47,7 +55,10 @@ object Notes {
     fun balloonPrompt(lines: List<String>, out: String): String {
         val l = langName[out] ?: "English"
         return buildString {
-            append("Speech balloons from one comic page, in reading order. They are one conversation: ")
+            append("Example\n")
+            append("1: «Да ладно!»\n2: «Ну ты даёшь…»\n")
+            append("1: No way!\n2: You're something else…\n\n")
+            append("Now these speech balloons from one comic page, in reading order. They are one conversation: ")
             append("use the context to choose the right meaning.\n")
             lines.forEachIndexed { i, s -> append(i + 1).append(": «").append(s).append("»\n") }
             append("\nAnswer in ").append(l).append(". One line per balloon, in exactly this format:\n")
@@ -109,7 +120,7 @@ object Notes {
     fun auto(ctx: Context) = prefs(ctx).getBoolean("aiAuto", false)
     fun set(ctx: Context, k: String, v: Boolean) = prefs(ctx).edit().putBoolean(k, v).apply()
 
-    private fun label(s: String) = if (s == "local") LocalLlm.NAME else Cloud.PROVIDERS.first { it.id == s }.label
+    private fun label(ctx: Context, s: String) = if (s == "local") LocalLlm.name(ctx) else Cloud.PROVIDERS.first { it.id == s }.label
 
     /**
      * Kaynakları sırayla dener. [out]: modelin yazacağı dil (telefondaki model: hep İngilizce).
@@ -123,9 +134,10 @@ object Notes {
         if (list.isEmpty()) error("Yapay zeka kaynağı yok. Ana ekran › Yapay zeka: modeli indir ya da bir anahtar gir.")
         var last: Throwable? = null
         for (s in list) {
-            val lb = label(s)
+            val lb = label(ctx, s)
             onTry(lb)
-            val out = if (s == "local") "en" else lang
+            // Qwen İngilizce yazar (ML Kit çevirir); Gemma ve bulut modelleri doğrudan hedef dilde
+            val out = if (s == "local" && !LocalLlm.selected(ctx).direct) "en" else lang
             val r = runCatching {
                 val text = if (s == "local") LocalLlm.ask(ctx, SYSTEM, user(out), maxTokens)
                 else Cloud.ask(ctx, Cloud.PROVIDERS.first { it.id == s }, SYSTEM, user(out))

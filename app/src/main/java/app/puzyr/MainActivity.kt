@@ -214,6 +214,18 @@ private fun HomeScreen() {
             }
         }
 
+        Section("Yapay zeka notları")
+        Text(
+            "Deyim, argo, atasözü ve kültürel notlar. " + remember(refresh) { when {
+                app.puzyr.ai.LocalLlm.installed(ctx) -> "Telefondaki model kurulu."
+                app.puzyr.ai.Notes.sources(ctx).isNotEmpty() -> "Bulut anahtarı kayıtlı."
+                else -> "Henüz kurulmadı."
+            } },
+            style = MaterialTheme.typography.bodySmall, color = Axon.Cendre,
+        )
+        Spacer(Modifier.height(8.dp))
+        GhostButton("Yapay zeka ayarları", onClick = { ctx.startActivity(Intent(ctx, app.puzyr.ai.AiActivity::class.java)) })
+
         Section("Baloncuk sırası (Tüm ekran)")
         var order by remember { mutableStateOf(app.puzyr.ocr.TextFinder.loadMode(ctx)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

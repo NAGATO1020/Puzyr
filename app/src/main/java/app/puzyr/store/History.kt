@@ -20,6 +20,7 @@ object History {
         val confidence: Int,
         val translations: MutableMap<String, String> = mutableMapOf(),
         val words: MutableMap<String, String> = mutableMapOf(), // "kelime|dil" → anlam
+        val notes: MutableMap<String, String> = mutableMapOf(), // dil → "kaynak001Fdoğal çeviri001Fnot1001Fnot2"
     )
 
     private var cache: MutableList<Entry>? = null
@@ -35,7 +36,7 @@ object History {
                 val o = arr.getJSONObject(i)
                 list += Entry(
                     o.getLong("time"), o.getLong("imageHash"), o.getString("ru"), o.optInt("confidence"),
-                    o.optJSONObject("translations").toMap(), o.optJSONObject("words").toMap(),
+                    o.optJSONObject("translations").toMap(), o.optJSONObject("words").toMap(), o.optJSONObject("notes").toMap(),
                 )
             }
         }
@@ -57,6 +58,7 @@ object History {
                 put("time", e.time); put("imageHash", e.imageHash); put("ru", e.ru); put("confidence", e.confidence)
                 put("translations", JSONObject(e.translations as Map<*, *>))
                 put("words", JSONObject(e.words as Map<*, *>))
+                put("notes", JSONObject(e.notes as Map<*, *>))
             })
         }
         val tmp = File(ctx.filesDir, "history.json.tmp")
@@ -77,6 +79,22 @@ object History {
     }
 
     fun add(ctx: Context, e: Entry) { all(ctx) += e }
+
+    private const val SEP = '\u001F'
+
+    /** Yapay zeka notu daha önce alındıysa: (kaynak, doğal çeviri, notlar). */
+    fun findNotes(ctx: Context, ru: String, lang: String): Triple<String, String?, List<String>>? {
+        val s = all(ctx).lastOrNull { it.ru == ru && it.notes[lang] != null }?.notes?.get(lang) ?: return null
+        val p = s.split(SEP)
+        return Triple(p[0], p.getOrNull(1)?.ifBlank { null }, p.drop(2).filter { it.isNotBlank() })
+    }
+
+    fun saveNotes(ctx: Context, ru: String, lang: String, source: String, natural: String?, notes: List<String>) {
+        val e = all(ctx).lastOrNull { it.ru == ru }
+            ?: Entry(System.currentTimeMillis(), 0L, ru, 0).also { add(ctx, it) }
+        e.notes[lang] = (listOf(source, natural.orEmpty()) + notes).joinToString(SEP.toString())
+        runCatching { save(ctx) }
+    }
 
     fun count(ctx: Context) = all(ctx).size
 

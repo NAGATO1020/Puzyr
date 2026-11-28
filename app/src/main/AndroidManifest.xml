@@ -25,6 +25,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Telefondaki modelin ekran kartında (GPU) çalışması için -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL-car.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL-pixel.so" android:required="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+
+        <activity android:name=".ai.AiActivity" android:exported="false" />
+
         <activity
             android:name=".capture.CaptureActivity"
             android:excludeFromRecents="true"

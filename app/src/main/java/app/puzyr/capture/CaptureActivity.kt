@@ -563,6 +563,10 @@ private fun ResultPanel(
         modifier = Modifier.fillMaxWidth().copyOnLongPress("Çeviri", r.translation ?: ""),
     )
 
+    // 1b) Yapay zeka notu: deyim/argo/atasözü + doğal çeviri (önbellekten ya da istek üzerine)
+    Spacer(Modifier.height(14.dp))
+    AiNotes(r.ru, r.translation, lang)
+
     // 2) Rusça (düzeltilebilir; uzun basınca seçip kopyalanır)
     Spacer(Modifier.height(18.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -780,6 +784,75 @@ private fun OrderBar(
             }
         } else {
             GhostButton("Yeniden numarala", onClick = onReset)
+        }
+    }
+}
+
+/** Notlar kutusu: önce geçmişe bakar (token harcamaz), yoksa düğmeyle ya da otomatik ister. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun AiNotes(ru: String, machine: String?, lang: String) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val t = MaterialTheme.typography
+    var result by remember(ru, lang) {
+        mutableStateOf(History.findNotes(ctx, ru, lang)?.let { (s, n, l) -> app.puzyr.ai.Notes.Result(n, l, s) })
+    }
+    var status by remember(ru, lang) { mutableStateOf<String?>(null) }
+    var running by remember(ru, lang) { mutableStateOf(false) }
+    val available = remember { app.puzyr.ai.Notes.sources(ctx).isNotEmpty() }
+
+    fun request() {
+        if (running) return
+        running = true; status = "Hazırlanıyor…"
+        scope.launch {
+            runCatching { app.puzyr.ai.Notes.ask(ctx, ru, machine, lang) { status = "$it düşünüyor…" } }
+                .onSuccess { r ->
+                    result = r; status = null
+                    History.saveNotes(ctx, ru, lang, r.source, r.natural, r.notes)
+                }
+                .onFailure { status = "Not alınamadı: ${it.message}" }
+            running = false
+        }
+    }
+
+    LaunchedEffect(ru, lang) {
+        if (result == null && available && app.puzyr.ai.Notes.auto(ctx)) request()
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Label("Notlar", Modifier.weight(1f))
+        result?.let { Text(it.source, style = t.labelMedium, color = Axon.Cendre) }
+    }
+    Spacer(Modifier.height(4.dp))
+    val r = result
+    when {
+        r != null -> {
+            r.natural?.let {
+                Text("Doğal çeviri", style = t.bodySmall, color = Axon.Cendre)
+                Text(it, style = t.bodyLarge, color = Axon.Encre,
+                    modifier = Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = {
+                        ctx.getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Çeviri", it))
+                        Toast.makeText(ctx, "Kopyalandı", Toast.LENGTH_SHORT).show()
+                    }))
+                Spacer(Modifier.height(6.dp))
+            }
+            if (r.notes.isEmpty()) Text("Özel bir ifade yok.", style = t.bodySmall, color = Axon.Cendre)
+            r.notes.forEach { Text("• $it", style = t.bodyMedium, color = Axon.Encre) }
+        }
+        running -> {
+            Text(status ?: "", style = t.bodySmall, color = Axon.Cendre)
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Axon.Halo, trackColor = Axon.Trait)
+        }
+        !available -> Text(
+            "Yapay zeka kurulmadı. Ana ekran › Yapay zeka ayarları: modeli indir ya da ücretsiz bir anahtar gir.",
+            style = t.bodySmall, color = Axon.Cendre,
+        )
+        else -> {
+            status?.let { Text(it, style = t.bodySmall, color = Axon.Cendre); Spacer(Modifier.height(6.dp)) }
+            GhostButton("Deyim / argo notu iste", onClick = { request() })
         }
     }
 }

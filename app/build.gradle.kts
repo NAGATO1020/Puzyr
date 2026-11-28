@@ -49,7 +49,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+
     androidResources { noCompress += "traineddata" }
     buildFeatures {
         compose = true
@@ -72,7 +72,13 @@ dependencies {
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     // Çevrimdışı çeviri (ru -> tr/en/fr; modeller telefona bir kez iner)
     implementation("com.google.mlkit:translate:17.0.3")
+    // Telefonda çalışan dil modeli (Qwen3-4B, .litertlm). 0.18+ sürümlerinde Qwen şablonu boş mesaj gönderiyor: 0.17.1'de kal
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.17.1")
     // Yazı bölgesi bulucu (çevrimdışı, modeli APK içinde): sadece kutuları kullanırız, okumayı Tesseract yapar
     implementation("com.google.mlkit:text-recognition:16.0.1")
     testImplementation("junit:junit:4.13.2")
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }

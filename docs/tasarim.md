@@ -73,3 +73,10 @@ argo, kültürel, ses efekti) · kelime kartları · sesli okuma (telefonun Rus�
 - Her kelime: sözlük biçimi (найду → найти), sade dilbilgisi Türkçe eklerle (-i hâli, -de hâli, -acak…), vurgu, ё geri getirme (sadece kesinse).
 - Okunuş sözlük vurgusunu kullanır: akanye (о → a) ve vurgudan önceki е → i.
 - Parça biriktirme: sayfalara bölünmüş cümle için "Biriktir" → ①②③ önizlemeli liste, sırala/sil → "Birlikte çevir".
+
+## 0.6 (yapay zeka notları)
+- Telefonda: Qwen3-4B-Instruct-2507 (litert-community, mixed int4 .litertlm, 2.5 GB, Apache 2.0), LiteRT-LM 0.17.1
+  (0.18+ Qwen şablonunda boş kullanıcı mesajı sorunu var). GPU (OpenCL) → olmazsa CPU. DownloadManager ile indirilir.
+- Bulut yedeği: Gemini (gemini-flash-latest) → Groq → OpenRouter; anahtarlar Android Keystore ile şifreli, model adları değiştirilebilir.
+- Çıktı biçimi sabit: "TRANSLATION:" + en fazla 3 "NOTE:" satırı; sonuç history.json'da saklanır (aynı cümle tekrar sorulmaz).
+- Kotlin 2.4.21'e geçildi (LiteRT-LM Kotlin 2.4 meta verisiyle derlenmiş).

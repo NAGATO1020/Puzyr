@@ -45,6 +45,12 @@ class DictTest {
         assertEquals("tibyA", tr("тебя"))
     }
 
+    @Test fun russianFilter() {
+        assertTrue(app.puzyr.ocr.TextFinder.isRussian("Я обязательно найду тебя!"))
+        assertTrue(!app.puzyr.ocr.TextFinder.isRussian("12:45"))
+        assertTrue(!app.puzyr.ocr.TextFinder.isRussian("ВЖЖХЪ ЩЫРК"))
+    }
+
     @Test fun joinParts() {
         val p = listOf(Collector.Part(1, "Я обязательно…", null), Collector.Part(2, "…найду тебя!", null))
         assertEquals("Я обязательно найду тебя!", Collector.joined(p))

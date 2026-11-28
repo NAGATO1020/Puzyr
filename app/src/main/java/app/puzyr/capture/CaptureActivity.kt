@@ -66,6 +66,10 @@ import app.puzyr.store.Collector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.puzyr.ocr.Ocr
+import app.puzyr.ocr.Balloon
+import app.puzyr.ocr.TextFinder
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.offset
 import app.puzyr.ocr.TextCleaner
 import app.puzyr.store.History
 import app.puzyr.translate.Translator
@@ -151,6 +155,10 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
     var lang by remember { mutableStateOf(Translator.targetLang(ctx)) }
     var parts by remember { mutableStateOf(Collector.parts(ctx)) }
     var expanded by remember { mutableStateOf(false) }
+    // Tüm ekran: bulunan baloncuklar ①②③, çevirileri, seçili olan
+    var balloons by remember { mutableStateOf<List<Balloon>?>(null) }
+    var balloonTr by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var active by remember { mutableStateOf<Int?>(null) }
 
     fun cropFromView(): Bitmap? {
         val s = start ?: return null
@@ -238,9 +246,47 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
         }
     }
 
+    /** Baloncuk listesinin çevirileri (önbellekten ya da ML Kit ile), sırayla dolar. */
+    suspend fun translateBalloons(list: List<Balloon>) {
+        val m = mutableMapOf<Int, String>()
+        for (b in list) {
+            val tr = History.findTranslation(ctx, b.ru, lang) ?: runCatching { Translator.translate(b.ru, lang) }.getOrNull()
+            if (tr != null) {
+                m[b.no] = tr
+                // geçmişe yaz (görüntü parmak izi yok: 0)
+                History.add(ctx, History.Entry(System.currentTimeMillis(), 0L, b.ru, b.confidence).also { it.translations[lang] = tr })
+            }
+            balloonTr = m.toMap()
+        }
+        runCatching { History.save(ctx) }
+    }
+
+    /** Tüm ekran: baloncukları bul, numarala, çevir. Hiç bulunamazsa eski yöntemle tüm ekranı oku. */
+    fun findAll() {
+        scope.launch {
+            reading = null; active = null; balloons = null; balloonTr = emptyMap()
+            busy = "Yazılar aranıyor…"
+            val found = runCatching {
+                TextFinder.find(ctx, shot) { i, n -> busy = "Okunuyor $i/$n…" }
+            }.getOrElse { emptyList() }
+            busy = null
+            if (found.isEmpty()) { selection = shot to true; process(shot, true); return@launch }
+            balloons = found
+            translateBalloons(found)
+        }
+    }
+
+    fun openBalloon(b: Balloon) {
+        active = b.no
+        val crop = Bitmap.createBitmap(shot, b.rect.left, b.rect.top, b.rect.width(), b.rect.height())
+        selection = crop to false
+        process(crop, false, b.ru)
+    }
+
     LaunchedEffect(lang) {
         val s = selection; val r = reading
         if (s != null && r != null && r.ru.isNotBlank()) process(s.first, s.second, r.ru)
+        balloons?.let { translateBalloons(it) }
     }
 
     Box(Modifier.fillMaxSize().background(Axon.Vide)) {
@@ -253,12 +299,35 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                 .onSizeChanged { viewSize = it }
                 .pointerInput(Unit) {
                     detectDragGestures(
-                        onDragStart = { start = it; end = it; reading = null; selection = null },
+                        onDragStart = {
+                            start = it; end = it; reading = null; selection = null
+                            balloons = null; active = null
+                        },
                         onDrag = { change, _ -> end = change.position },
                     )
+                }
+                .pointerInput(balloons) {
+                    // baloncuğa dokun → o baloncuğun ayrıntısı
+                    detectTapGestures { p ->
+                        val list = balloons ?: return@detectTapGestures
+                        if (viewSize.width == 0) return@detectTapGestures
+                        val x = p.x * shot.width / viewSize.width; val y = p.y * shot.height / viewSize.height
+                        list.firstOrNull { it.rect.contains(x.toInt(), y.toInt()) }?.let { openBalloon(it) }
+                    }
                 },
         )
         Canvas(Modifier.fillMaxSize()) {
+            balloons?.let { list ->
+                if (viewSize.width == 0) return@let
+                val sx = size.width / shot.width; val sy = size.height / shot.height
+                for (b in list) {
+                    val tl = Offset(b.rect.left * sx, b.rect.top * sy)
+                    val sz = androidx.compose.ui.geometry.Size(b.rect.width() * sx, b.rect.height() * sy)
+                    val on = b.no == active
+                    if (on) drawRect(Color(0x33D9C7A3), tl, sz)
+                    drawRect(if (on) Axon.Halo else Color(0xCCD9C7A3), tl, sz, style = Stroke(width = if (on) 4f else 2f))
+                }
+            }
             val s = start; val e = end
             if (s != null && e != null) {
                 val rect = Rect(Offset(min(s.x, e.x), min(s.y, e.y)), Offset(max(s.x, e.x), max(s.y, e.y)))
@@ -267,7 +336,28 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
             }
         }
 
-        if (start == null) {
+        // Numara rozetleri ①②③ (kutunun sol üst köşesinde)
+        balloons?.let { list ->
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            if (viewSize.width > 0) for (b in list) {
+                val x = b.rect.left.toFloat() * viewSize.width / shot.width
+                val y = b.rect.top.toFloat() * viewSize.height / shot.height
+                val on = b.no == active
+                Text(
+                    b.no.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (on) Axon.Vide else Axon.Halo,
+                    modifier = Modifier
+                        .offset { androidx.compose.ui.unit.IntOffset((x - with(density) { 10.dp.toPx() }).toInt().coerceAtLeast(0), (y - with(density) { 10.dp.toPx() }).toInt().coerceAtLeast(0)) }
+                        .background(if (on) Axon.Halo else Axon.Graphite, androidx.compose.foundation.shape.CircleShape)
+                        .border(1.dp, Axon.Halo, androidx.compose.foundation.shape.CircleShape)
+                        .clickable { openBalloon(b) }
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+        }
+
+        if (start == null && balloons == null) {
             Text(
                 "Çevirmek istediğin yazının etrafına bir kutu çiz",
                 style = MaterialTheme.typography.bodyMedium,
@@ -284,7 +374,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
 
         BoxWithConstraints(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             val maxPanel = maxHeight * (if (expanded) 0.88f else 0.55f)
-            val hasPanel = busy != null || reading != null || parts.isNotEmpty()
+            val hasPanel = busy != null || reading != null || parts.isNotEmpty() || balloons != null
             Column(
                 Modifier.fillMaxWidth()
                     .background(Axon.Graphite, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
@@ -327,6 +417,25 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                             )
                             if (reading != null) { Spacer(Modifier.height(18.dp)); Hairline(); Spacer(Modifier.height(16.dp)) }
                         }
+                        val list = balloons
+                        if (list != null && busy == null) {
+                            if (active == null) {
+                                BalloonList(
+                                    list, balloonTr,
+                                    onOpen = { openBalloon(it) },
+                                    onCollectAll = {
+                                        list.forEach { b -> parts = Collector.add(ctx, b.ru, Bitmap.createBitmap(shot, b.rect.left, b.rect.top, b.rect.width(), b.rect.height())) }
+                                        Toast.makeText(ctx, "${list.size} baloncuk biriktirildi", Toast.LENGTH_SHORT).show()
+                                    },
+                                )
+                            } else {
+                                Text(
+                                    "← Bütün baloncuklar", style = MaterialTheme.typography.labelLarge, color = Axon.Halo,
+                                    modifier = Modifier.clickable { active = null; reading = null }.padding(vertical = 6.dp),
+                                )
+                                Spacer(Modifier.height(8.dp))
+                            }
+                        }
                         busy?.let {
                             Text(it, style = MaterialTheme.typography.bodyMedium, color = Axon.Cendre)
                             Spacer(Modifier.height(10.dp))
@@ -357,8 +466,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                     GhostButton("Kapat", onClick = onClose)
                     GhostButton("Tüm ekran", onClick = {
                         start = null; end = null
-                        selection = shot to true
-                        process(shot, true)
+                        findAll()
                     }, enabled = busy == null)
                     PrimaryButton("Çevir", onClick = {
                         cropFromView()?.let { selection = it to false; process(it, false) }
@@ -557,4 +665,32 @@ private fun circled(n: Int): String = if (n in 1..20) ('①'.code + n - 1).toCha
 @Composable
 private fun Label(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = Axon.Cendre, modifier = modifier)
+}
+
+/** Tüm ekranda bulunan baloncuklar: numara, Rusça, çeviri. Dokun → ayrıntı. */
+@Composable
+private fun BalloonList(
+    list: List<Balloon>,
+    tr: Map<Int, String>,
+    onOpen: (Balloon) -> Unit,
+    onCollectAll: () -> Unit,
+) {
+    val t = MaterialTheme.typography
+    Label("Bulunan baloncuklar · ${list.size} · ayrıntı için dokun")
+    Spacer(Modifier.height(6.dp))
+    list.forEachIndexed { i, b ->
+        if (i > 0) Hairline()
+        Row(
+            Modifier.fillMaxWidth().clickable { onOpen(b) }.padding(vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(b.no.toString(), style = t.titleMedium, color = Axon.Halo, modifier = Modifier.width(22.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(tr[b.no] ?: "Çevriliyor…", style = t.bodyMedium, color = if (tr[b.no] != null) Axon.Encre else Axon.Cendre)
+                Text(b.ru, style = t.bodySmall, color = Axon.Cendre, maxLines = 3)
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    GhostButton("Hepsini sırayla biriktir", onClick = onCollectAll, modifier = Modifier.fillMaxWidth())
 }

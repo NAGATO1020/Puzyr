@@ -66,7 +66,7 @@ object History {
 
     /** Görüntü daha önce okunduysa onu döndürür (en fazla 3 bit fark). */
     fun findByImage(ctx: Context, hash: Long): Entry? =
-        all(ctx).lastOrNull { java.lang.Long.bitCount(it.imageHash xor hash) <= 3 }
+        all(ctx).lastOrNull { it.imageHash != 0L && java.lang.Long.bitCount(it.imageHash xor hash) <= 3 }
 
     fun findTranslation(ctx: Context, ru: String, lang: String): String? =
         all(ctx).lastOrNull { it.ru == ru && it.translations[lang] != null }?.translations?.get(lang)

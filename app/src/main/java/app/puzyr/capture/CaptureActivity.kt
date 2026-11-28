@@ -14,6 +14,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -148,6 +150,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
     var reading by remember { mutableStateOf<Reading?>(null) }
     var lang by remember { mutableStateOf(Translator.targetLang(ctx)) }
     var parts by remember { mutableStateOf(Collector.parts(ctx)) }
+    var expanded by remember { mutableStateOf(false) }
 
     fun cropFromView(): Bitmap? {
         val s = start ?: return null
@@ -280,17 +283,34 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
         }
 
         BoxWithConstraints(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            val maxPanel = maxHeight * 0.62f
+            val maxPanel = maxHeight * (if (expanded) 0.88f else 0.55f)
+            val hasPanel = busy != null || reading != null || parts.isNotEmpty()
             Column(
                 Modifier.fillMaxWidth()
                     .background(Axon.Graphite, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                     .navigationBarsPadding(),
             ) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Axon.Trait))
-                if (busy != null || reading != null || parts.isNotEmpty()) {
+                if (hasPanel) {
+                    // Tutamaç: dokun ya da yukarı/aşağı çek → panel büyür/küçülür
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .clickable { expanded = !expanded }
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures { _, dy ->
+                                    if (dy < -8) expanded = true else if (dy > 8) expanded = false
+                                }
+                            }
+                            .padding(top = 10.dp, bottom = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.width(36.dp).height(4.dp).background(Axon.Trait, RoundedCornerShape(2.dp)))
+                    }
+                }
+                if (hasPanel) {
                     Column(
                         Modifier.fillMaxWidth().heightIn(max = maxPanel).verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
                     ) {
                         if (parts.isNotEmpty() && busy == null) {
                             CollectedPanel(
@@ -349,6 +369,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ResultPanel(
     r: Reading,
@@ -358,22 +379,56 @@ private fun ResultPanel(
     onCollect: (String) -> Unit,
     speak: (String) -> Unit,
 ) {
+    val ctx = LocalContext.current
     var edited by remember(r.ru) { mutableStateOf(r.ru) }
+    val prefs = remember { ctx.getSharedPreferences("puzyr", android.content.Context.MODE_PRIVATE) }
+    var wordsOpen by remember { mutableStateOf(prefs.getBoolean("wordsOpen", true)) }
     val t = MaterialTheme.typography
+
+    fun copy(label: String, text: String) {
+        val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+        cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+        Toast.makeText(ctx, "$label kopyalandı", Toast.LENGTH_SHORT).show()
+    }
+    fun Modifier.copyOnLongPress(label: String, text: String) =
+        combinedClickable(onClick = {}, onLongClick = { copy(label, text) })
 
     if (r.ru.isBlank()) {
         Text(r.error ?: "Yazı bulunamadı.", style = t.bodyMedium, color = Axon.Cendre)
         return
     }
 
-    // Rusça (düzeltilebilir)
+    // 1) Çeviri en üstte: en çok bakılan şey
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Label("Çeviri", Modifier.weight(1f))
+        Translator.LANGS.forEach { (code, _) ->
+            val sel = code == lang
+            Text(
+                code.uppercase(), style = t.labelMedium,
+                color = if (sel) Axon.Halo else Axon.Cendre,
+                modifier = Modifier.clickable { onLang(code) }.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+    }
+    Spacer(Modifier.height(4.dp))
+    Text(
+        r.translation ?: r.error ?: "", style = t.bodyLarge,
+        color = if (r.translation != null) Axon.Encre else Axon.Cendre,
+        modifier = Modifier.fillMaxWidth().copyOnLongPress("Çeviri", r.translation ?: ""),
+    )
+
+    // 2) Rusça (düzeltilebilir; uzun basınca seçip kopyalanır)
+    Spacer(Modifier.height(18.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Label("Rusça", Modifier.weight(1f))
-        if (r.fromCache) Text("önbellekten", style = t.labelMedium, color = Axon.Cendre)
-        Spacer(Modifier.width(12.dp))
+        if (r.fromCache) { Text("önbellekten", style = t.labelMedium, color = Axon.Cendre); Spacer(Modifier.width(12.dp)) }
+        Text(
+            "Kopyala", style = t.labelLarge, color = Axon.Cendre,
+            modifier = Modifier.clickable { copy("Rusça", edited) }.padding(vertical = 4.dp, horizontal = 6.dp),
+        )
         Text(
             "Dinle", style = t.labelLarge, color = Axon.Halo,
-            modifier = Modifier.clickable { speak(edited) }.padding(vertical = 4.dp, horizontal = 2.dp),
+            modifier = Modifier.clickable { speak(edited) }.padding(vertical = 4.dp, horizontal = 6.dp),
         )
     }
     Spacer(Modifier.height(6.dp))
@@ -393,42 +448,43 @@ private fun ResultPanel(
         GhostButton("Düzeltilmiş metni çevir", onClick = { onRetranslate(edited.trim()) })
     }
 
-    Spacer(Modifier.height(16.dp))
-    Label("Okunuş")
+    // 3) Okunuş
+    Spacer(Modifier.height(18.dp))
+    Label("Okunuş · vurgulu hece büyük harf")
     Spacer(Modifier.height(4.dp))
-    Text(r.translit, style = t.bodyMedium, color = Axon.Encre)
+    Text(r.translit, style = t.bodyMedium, color = Axon.Encre, modifier = Modifier.fillMaxWidth().copyOnLongPress("Okunuş", r.translit))
 
-    Spacer(Modifier.height(16.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Label("Çeviri", Modifier.weight(1f))
-        Translator.LANGS.forEach { (code, _) ->
-            val sel = code == lang
-            Text(
-                code.uppercase(), style = t.labelMedium,
-                color = if (sel) Axon.Halo else Axon.Cendre,
-                modifier = Modifier.clickable { onLang(code) }.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-        }
-    }
-    Spacer(Modifier.height(4.dp))
-    Text(r.translation ?: r.error ?: "", style = t.bodyLarge, color = if (r.translation != null) Axon.Encre else Axon.Cendre)
-
+    // 4) Kelimeler (açılır/kapanır)
     if (r.words.isNotEmpty()) {
         Spacer(Modifier.height(18.dp))
-        Label("Kelimeler")
-        Spacer(Modifier.height(4.dp))
-        r.words.forEachIndexed { i, w ->
-            if (i > 0) Hairline()
-            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(w.form, style = t.bodyMedium, color = Axon.Encre)
-                        Text(w.translit, style = t.bodySmall, color = Axon.Cendre)
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                wordsOpen = !wordsOpen; prefs.edit().putBoolean("wordsOpen", wordsOpen).apply()
+            }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Label("Kelimeler · ${r.words.size}", Modifier.weight(1f))
+            Text(if (wordsOpen) "Gizle" else "Göster", style = t.labelMedium, color = Axon.Halo)
+        }
+        if (wordsOpen) {
+            Spacer(Modifier.height(4.dp))
+            r.words.forEachIndexed { i, w ->
+                if (i > 0) Hairline()
+                val all = listOfNotNull(w.form, w.translit, w.meaning, w.lemma?.let { "sözlükte: $it" }, w.grammar).joinToString("\n")
+                Column(
+                    Modifier.fillMaxWidth().copyOnLongPress("Kelime", all).padding(vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(w.form, style = t.bodyMedium, color = Axon.Encre)
+                            Text(w.translit, style = t.bodySmall, color = Axon.Cendre)
+                        }
+                        Text(w.meaning ?: "—", style = t.bodyMedium, color = Axon.Encre, modifier = Modifier.weight(1f))
                     }
-                    Text(w.meaning ?: "—", style = t.bodyMedium, color = Axon.Encre, modifier = Modifier.weight(1f))
+                    w.lemma?.let { Text("sözlükte: $it", style = t.bodySmall, color = Axon.Halo) }
+                    w.grammar?.let { Text(it, style = t.bodySmall, color = Axon.Cendre) }
                 }
-                w.lemma?.let { Text("sözlükte: $it", style = t.bodySmall, color = Axon.Halo) }
-                w.grammar?.let { Text(it, style = t.bodySmall, color = Axon.Cendre) }
             }
         }
     }
@@ -437,7 +493,7 @@ private fun ResultPanel(
     GhostButton("Biriktir · cümle sonraki sayfada devam ediyor", onClick = { onCollect(edited.trim()) }, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(12.dp))
     Text(
-        "Sözlük: OpenRussian.org (CC BY-SA). Deyim notları sonraki güncellemelerde.",
+        "Uzun bas: kopyala. Sözlük: OpenRussian.org (CC BY-SA).",
         style = t.bodySmall, color = Axon.Cendre,
     )
 }

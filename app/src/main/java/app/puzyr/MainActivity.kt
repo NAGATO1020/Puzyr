@@ -56,6 +56,8 @@ import app.puzyr.ui.AxonTheme
 import app.puzyr.ui.GhostButton
 import app.puzyr.ui.Hairline
 import app.puzyr.ui.PrimaryButton
+import app.puzyr.ui.TextSize
+import android.speech.tts.TextToSpeech
 import app.puzyr.update.UpdateChecker
 import app.puzyr.update.UpdateInfo
 import kotlinx.coroutines.launch
@@ -97,6 +99,18 @@ private fun HomeScreen() {
     }
     val installOk = remember(refresh) { ctx.packageManager.canRequestPackageInstalls() }
     var running by remember(refresh) { mutableStateOf(BubbleService.isRunning) }
+
+    // Rusça TTS var mı? (ayarlardan dönünce yeniden bakılır)
+    var ttsState by remember { mutableStateOf<Boolean?>(null) }
+    DisposableEffect(refresh) {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(ctx) { st ->
+            ttsState = st == TextToSpeech.SUCCESS &&
+                (engine?.isLanguageAvailable(java.util.Locale("ru", "RU")) ?: -2) >= TextToSpeech.LANG_AVAILABLE
+            engine?.shutdown()
+        }
+        onDispose { runCatching { engine?.shutdown() } }
+    }
 
     // Çeviri dili ve modeller
     var lang by remember { mutableStateOf(Translator.targetLang(ctx)) }
@@ -186,6 +200,34 @@ private fun HomeScreen() {
             Spacer(Modifier.height(4.dp))
             GhostButton("Uygulama ayarlarını aç", onClick = {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+            })
+        }
+
+        Section("Yazı boyutu")
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextSize.OPTIONS.forEach { (v, label) ->
+                LangChip(label, selected = TextSize.scale.floatValue == v) { TextSize.set(ctx, v) }
+            }
+        }
+
+        Section("Rusça seslendirme")
+        Text(
+            when (ttsState) {
+                true -> "Hazır: \"Dinle\" Rusça okur."
+                false -> "Telefonda Rusça ses yok. Ayarlar › Metin okuma › Google ses motoru › Ses verilerini yükle › Rusça."
+                null -> "Kontrol ediliyor…"
+            },
+            style = MaterialTheme.typography.bodySmall, color = Axon.Cendre,
+        )
+        if (ttsState == false) {
+            Spacer(Modifier.height(8.dp))
+            GhostButton("Ses ayarlarını aç", onClick = {
+                runCatching { ctx.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
+                    .onFailure { runCatching { ctx.startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) } }
             })
         }
 

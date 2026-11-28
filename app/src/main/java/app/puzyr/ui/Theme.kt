@@ -55,8 +55,37 @@ private val type = Typography(
     labelMedium = TextStyle(fontFamily = Geist, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp),
 )
 
+/** Yazı boyutu tercihi (bütün ekranlarda, telefonun kendi ayarının üstüne çarpan). */
+object TextSize {
+    val OPTIONS = listOf(0.9f to "Küçük", 1f to "Orta", 1.15f to "Büyük", 1.3f to "Çok büyük")
+    val scale = androidx.compose.runtime.mutableFloatStateOf(1f)
+    private var loaded = false
+
+    fun load(ctx: android.content.Context) {
+        if (loaded) return
+        scale.floatValue = ctx.getSharedPreferences("puzyr", android.content.Context.MODE_PRIVATE).getFloat("textScale", 1f)
+        loaded = true
+    }
+
+    fun set(ctx: android.content.Context, v: Float) {
+        scale.floatValue = v
+        ctx.getSharedPreferences("puzyr", android.content.Context.MODE_PRIVATE).edit().putFloat("textScale", v).apply()
+    }
+}
+
 @Composable
 fun AxonTheme(content: @Composable () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    TextSize.load(ctx)
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides
+            androidx.compose.ui.unit.Density(d.density, d.fontScale * TextSize.scale.floatValue),
+    ) { AxonMaterial(content) }
+}
+
+@Composable
+private fun AxonMaterial(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Axon.Halo, onPrimary = Axon.Vide,

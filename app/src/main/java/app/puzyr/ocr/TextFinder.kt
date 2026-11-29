@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import app.puzyr.dict.Dictionary
+import app.puzyr.ocr.paddle.PaddlePage
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -29,6 +30,17 @@ object TextFinder {
 
     suspend fun find(ctx: Context, shot: Bitmap, onProgress: (Int, Int) -> Unit = { _, _ -> }): List<Balloon> {
         withContext(Dispatchers.IO) { runCatching { Dictionary.load(ctx) } }
+        return if (Ocr.engine(ctx) == Engine.PADDLE) withFallback({ findPaddle(ctx, shot) }, { findTesseract(ctx, shot, onProgress) })
+        else findTesseract(ctx, shot, onProgress)
+    }
+
+    /** PaddleOCR: satırları bulur ve okur, baloncuklara birleştirir (bilgisayarda ölçülen yol). */
+    private suspend fun findPaddle(ctx: Context, shot: Bitmap): List<Balloon> =
+        PaddlePage.balloons(Ocr.paddleLines(ctx, shot)) { Dictionary.known(it) }.mapIndexed { i, (b, t) ->
+            Balloon(i + 1, Rect(b.l, b.t, b.r, b.b), t.first, t.second)
+        }
+
+    private suspend fun findTesseract(ctx: Context, shot: Bitmap, onProgress: (Int, Int) -> Unit): List<Balloon> {
         val text = detector.process(InputImage.fromBitmap(shot, 0)).await()
         val lineBoxes = text.textBlocks.flatMap { b -> b.lines.mapNotNull { it.boundingBox } }
             .filter { it.width() > 8 && it.height() > 8 }

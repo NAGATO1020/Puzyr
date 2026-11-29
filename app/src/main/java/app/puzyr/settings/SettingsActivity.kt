@@ -266,17 +266,6 @@ private fun SettingsScreen(onBack: () -> Unit) {
                 })
                 ocrMsg?.let { Text(it, style = t.bodySmall, color = Axon.Cendre) }
             }
-            // geçici: yeni okuma motorunun bu telefondaki hızı (motor eklenince kalkacak)
-            var speed by remember { mutableStateOf<String?>(null) }
-            SettingCard("PaddleOCR", "Hız ölçümü (geçici)") {
-                GhostButton("Hız ölç", onClick = {
-                    speed = "Ölçülüyor…"
-                    scope.launch {
-                        speed = runCatching { app.puzyr.ocr.paddle.bench(ctx) }.getOrElse { "Olmadı: ${it.message}" }
-                    }
-                })
-                speed?.let { Text(it, style = t.bodyMedium, color = Axon.Halo) }
-            }
             SettingCard("Xiaomi / Poco (HyperOS)", S("Uygulama ayarları › Diğer izinler: \"Arka planda açılır pencereler\" ve \"Otomatik başlatma\" açık olsun. Pil tasarrufu: \"Kısıtlama yok\".")) {
                 GhostButton(S("Uygulama ayarlarını aç"), onClick = {
                     ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))

@@ -286,7 +286,7 @@ class PageSession(private val ctx: Context, private val shot: Bitmap, private va
             val img = crop(r)
             val o = Ocr.read(ctx, img, fullScreen = false)
             if (img !== shot) img.recycle()
-            Ocr.cleanBlock(o.raw) to o.confidence
+            Ocr.clean(o, fullScreen = false) to o.confidence
         },
         machine = { ru, l ->
             (if (force) null else History.findTranslation(ctx, ru, l)) ?: Translator.translate(ru, l).also { tr ->

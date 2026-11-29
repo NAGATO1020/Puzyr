@@ -47,7 +47,33 @@ object Cloud {
      * Şimdi: düşünme seviyesi "low" (en hızlı, bütün Flash modellerinde var) + düşünme için ayrıca pay.
      * Model düşünme seviyesini tanımıyorsa (eski 2.5) ayarsız bir kez daha denenir.
      */
+    /**
+     * HTTP 503 ("UNAVAILABLE", Google tarafı geçici olarak dolu) ve 500/502/504: anahtar ya da kota sorunu değil.
+     * Önce kısa bir beklemeyle aynı model bir kez daha denenir, olmazsa daha hafif yedek model. 429 (kota) tekrar denenmez.
+     */
     private fun gemini(key: String, model: String, system: String, user: String, maxTokens: Int, image: ByteArray?): String {
+        val models = if (model == GEMINI_FALLBACK) listOf(model) else listOf(model, GEMINI_FALLBACK)
+        var last: IllegalStateException? = null
+        for ((i, m) in models.withIndex()) {
+            repeat(if (i == 0) 2 else 1) { n ->
+                try {
+                    return geminiOnce(key, m, system, user, maxTokens, image)
+                } catch (e: IllegalStateException) {
+                    if (!busy(e.message.orEmpty())) throw e
+                    last = e
+                    if (i == 0 && n == 0) Thread.sleep(1500)
+                }
+            }
+        }
+        error("Gemini şu an meşgul, yedek model de olmadı (${last?.message.orEmpty().take(60)})")
+    }
+
+    private fun busy(m: String) = listOf("HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504").any { m.startsWith(it) }
+
+    /** Ana model meşgulken denenen daha hafif Gemini modeli. */
+    private const val GEMINI_FALLBACK = "gemini-flash-lite-latest"
+
+    private fun geminiOnce(key: String, model: String, system: String, user: String, maxTokens: Int, image: ByteArray?): String {
         fun body(thinking: Boolean, withImage: Boolean): JSONObject {
             val gen = JSONObject().put("temperature", 0.3).put("maxOutputTokens", maxTokens + THINK_ROOM)
             if (thinking) gen.put("thinkingConfig", JSONObject().put("thinkingLevel", "low"))

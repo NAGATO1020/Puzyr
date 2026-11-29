@@ -83,6 +83,7 @@ private fun AiScreen(onBack: () -> Unit) {
     var useCloud by remember { mutableStateOf(Notes.useCloud(ctx)) }
     var auto by remember { mutableStateOf(Notes.auto(ctx)) }
     var cloudFirst by remember { mutableStateOf(Notes.cloudFirst(ctx)) }
+    var sendImage by remember { mutableStateOf(Notes.sendImage(ctx)) }
     var advanced by remember { mutableStateOf(false) }
     var test by remember { mutableStateOf<String?>(null) }
 
@@ -207,6 +208,10 @@ private fun AiScreen(onBack: () -> Unit) {
             Toggle(S("Bulutu kullan"), useCloud) { useCloud = it; Notes.set(ctx, "aiCloud", it) }
             Hairline()
             Toggle(S("İnternet varsa önce bulut (Gemini)"), cloudFirst) { cloudFirst = it; Notes.set(ctx, "aiCloudFirst", it) }
+            Hairline()
+            Toggle(S("Gemini'ye baloncuğun resmini de gönder (okuma hatalarını resimden düzeltir)"), sendImage) {
+                sendImage = it; Notes.set(ctx, "aiImage", it)
+            }
             Section(S("Diğer bulut servisleri"))
             Text(S("Gemini olmazsa sırayla denenir. İsteğe bağlı."), style = t.bodySmall, color = Axon.Cendre)
             Cloud.PROVIDERS.drop(1).forEachIndexed { i, p ->

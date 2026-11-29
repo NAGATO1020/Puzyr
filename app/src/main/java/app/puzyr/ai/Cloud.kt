@@ -28,12 +28,13 @@ object Cloud {
     fun setModel(ctx: Context, p: Provider, v: String) =
         ctx.getSharedPreferences("puzyr", Context.MODE_PRIVATE).edit().putString("model_${p.id}", v.trim()).apply()
 
-    suspend fun ask(ctx: Context, p: Provider, system: String, user: String, maxTokens: Int = 320): String =
+    /** [image]: JPEG (sadece Gemini'ye gider; diğer servisler yalnız metin alır). */
+    suspend fun ask(ctx: Context, p: Provider, system: String, user: String, maxTokens: Int = 320, image: ByteArray? = null): String =
         withContext(Dispatchers.IO) {
             val key = key(ctx, p) ?: error("anahtar yok")
             val m = model(ctx, p)
             when (p.id) {
-                "gemini" -> gemini(key, m, system, user, maxTokens)
+                "gemini" -> gemini(key, m, system, user, maxTokens, image)
                 "groq" -> openAi("https://api.groq.com/openai/v1/chat/completions", key, m, system, user, maxTokens)
                 else -> openAi("https://openrouter.ai/api/v1/chat/completions", key, m, system, user, maxTokens)
             }
@@ -46,23 +47,44 @@ object Cloud {
      * Şimdi: düşünme seviyesi "low" (en hızlı, bütün Flash modellerinde var) + düşünme için ayrıca pay.
      * Model düşünme seviyesini tanımıyorsa (eski 2.5) ayarsız bir kez daha denenir.
      */
-    private fun gemini(key: String, model: String, system: String, user: String, maxTokens: Int): String {
-        fun body(thinking: Boolean): JSONObject {
+    private fun gemini(key: String, model: String, system: String, user: String, maxTokens: Int, image: ByteArray?): String {
+        fun body(thinking: Boolean, withImage: Boolean): JSONObject {
             val gen = JSONObject().put("temperature", 0.3).put("maxOutputTokens", maxTokens + THINK_ROOM)
             if (thinking) gen.put("thinkingConfig", JSONObject().put("thinkingLevel", "low"))
+            val parts = JSONArray()
+            // resim önce, metin sonra (Google'ın önerdiği sıra)
+            if (withImage && image != null) parts.put(JSONObject().put("inlineData",
+                JSONObject().put("mimeType", "image/jpeg").put("data", android.util.Base64.encodeToString(image, android.util.Base64.NO_WRAP))))
+            parts.put(JSONObject().put("text", user))
             return JSONObject()
                 .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
-                .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", user)))))
+                .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
                 .put("generationConfig", gen)
         }
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
         val headers = mapOf("x-goog-api-key" to key)
-        val r = try {
-            post(url, body(true), headers)
-        } catch (e: IllegalStateException) {
-            if (e.message?.startsWith("HTTP 400") == true && e.message!!.contains("think", ignoreCase = true)) post(url, body(false), headers)
-            else throw e
+        var thinking = true; var withImage = image != null
+        var r: JSONObject? = null
+        // 400 gelirse sebebe göre bir ayarı bırakıp tekrar dene: düşünme seviyesi (eski 2.5 modelleri), resim (resim almayan model)
+        repeat(3) {
+            if (r != null) return@repeat
+            try {
+                r = post(url, body(thinking, withImage), headers)
+            } catch (e: IllegalStateException) {
+                val m = e.message.orEmpty()
+                when {
+                    !m.startsWith("HTTP 400") -> throw e
+                    thinking && m.contains("think", ignoreCase = true) -> thinking = false
+                    withImage && (m.contains("image", ignoreCase = true) || m.contains("inline", ignoreCase = true)) -> withImage = false
+                    else -> throw e
+                }
+            }
         }
+        val res = r ?: error("Gemini cevap vermedi")
+        return text(res)
+    }
+
+    private fun text(r: JSONObject): String {
         val cand = r.getJSONArray("candidates").getJSONObject(0)
         val parts = cand.optJSONObject("content")?.optJSONArray("parts")
         // düşünce parçaları ("thought": true) cevaba karışmasın

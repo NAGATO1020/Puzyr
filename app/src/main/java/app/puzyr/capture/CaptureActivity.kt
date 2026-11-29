@@ -325,7 +325,9 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
         val hit = balloonAiCache[key] ?: run {
             aiRunning = true; aiState = S("Hazırlanıyor…")
             runCatching {
-                app.puzyr.ai.Notes.askBalloons(ctx, todo.map { it.ru }, lang) { aiState = S("%s uyarlıyor…").format(it) }
+                // sayfanın resmi de gider (Gemini harfleri resimden kontrol eder; tek resim, istek sayısı artmaz)
+                val img = if (app.puzyr.ai.Notes.sendImage(ctx)) withContext(Dispatchers.Default) { runCatching { app.puzyr.ai.Notes.jpeg(shot) }.getOrNull() } else null
+                app.puzyr.ai.Notes.askBalloons(ctx, todo.map { it.ru }, lang, img) { aiState = S("%s uyarlıyor…").format(it) }
             }.onFailure { aiState = S("Yapay zeka çevirisi alınamadı: %s").format(it.message) }
                 .getOrNull()?.also { balloonAiCache[key] = it }
         }
@@ -514,7 +516,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                         }
                         reading?.let { r ->
                             ResultPanel(
-                                r, lang,
+                                r, lang, selection?.first,
                                 onLang = { lang = it; Translator.setTargetLang(ctx, it) },
                                 onRetranslate = { text ->
                                     selection?.let { s ->
@@ -561,6 +563,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
 private fun ResultPanel(
     r: Reading,
     lang: String,
+    image: Bitmap?,
     onLang: (String) -> Unit,
     onRetranslate: (String) -> Unit,
     onUseFix: (String) -> Unit,
@@ -609,7 +612,7 @@ private fun ResultPanel(
     // tek kelime (isim, ünlem…): yapay zekaya gerek yok, anlamı Kelimeler'de
     if (app.puzyr.ai.Notes.worthAsking(r.ru)) {
         Spacer(Modifier.height(14.dp))
-        AiNotes(r.ru, r.translation, lang, onUseFix)
+        AiNotes(r.ru, r.translation, lang, image, onUseFix)
     }
 
     // 2) Rusça (düzeltilebilir; uzun basınca seçip kopyalanır)
@@ -859,7 +862,7 @@ private fun OrderBar(
 /** Notlar kutusu: önce geçmişe bakar (token harcamaz), yoksa düğmeyle ya da otomatik ister. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun AiNotes(ru: String, machine: String?, lang: String, onUseFix: (String) -> Unit) {
+private fun AiNotes(ru: String, machine: String?, lang: String, image: Bitmap?, onUseFix: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val t = MaterialTheme.typography
@@ -874,7 +877,12 @@ private fun AiNotes(ru: String, machine: String?, lang: String, onUseFix: (Strin
         if (running) return
         running = true; status = S("Hazırlanıyor…")
         scope.launch {
-            runCatching { app.puzyr.ai.Notes.ask(ctx, ru, machine, lang) { status = S("%s düşünüyor…").format(it) } }
+            runCatching {
+                // baloncuğun resmi de gider (ayar açıksa, sadece Gemini'ye)
+                val img = if (image != null && app.puzyr.ai.Notes.sendImage(ctx))
+                    withContext(Dispatchers.Default) { runCatching { app.puzyr.ai.Notes.jpeg(image) }.getOrNull() } else null
+                app.puzyr.ai.Notes.ask(ctx, ru, machine, lang, img) { status = S("%s düşünüyor…").format(it) }
+            }
                 .onSuccess { r ->
                     result = r; status = null
                     History.saveNotes(ctx, ru, lang, r.source, r.natural, r.notes)

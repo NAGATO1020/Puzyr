@@ -155,6 +155,24 @@ object Notes {
     }.getOrDefault(false)
 
     fun cloudFirst(ctx: Context) = prefs(ctx).getBoolean("aiCloudFirst", true)
+    fun sendImage(ctx: Context) = prefs(ctx).getBoolean("aiImage", true)
+
+    /** Gemini'ye gidecek resim: uzun kenar en çok [maxSide] px, JPEG %80 (istek küçük kalsın). */
+    fun jpeg(b: android.graphics.Bitmap, maxSide: Int = 1280): ByteArray {
+        val k = maxSide.toFloat() / maxOf(b.width, b.height)
+        val s = if (k < 1f) android.graphics.Bitmap.createScaledBitmap(b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true) else b
+        val out = java.io.ByteArrayOutputStream()
+        s.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
+        if (s !== b) s.recycle()
+        return out.toByteArray()
+    }
+
+    /** Resim varken isteğe eklenen satır: OCR metnini resimle karşılaştır. */
+    private fun imageNote(page: Boolean) =
+        if (page) "The comic page image is attached. The numbered lines are what OCR read from its balloons. " +
+            "Check every word against the image and fix the letters OCR got wrong.\n\n"
+        else "The image of this speech balloon is attached. Check every word OCR read against the image " +
+            "and fix the letters OCR got wrong.\n\n"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("puzyr", Context.MODE_PRIVATE)
     fun useLocal(ctx: Context) = prefs(ctx).getBoolean("aiLocal", true)
@@ -171,6 +189,7 @@ object Notes {
     private suspend fun <T> run(
         ctx: Context, lang: String, maxTokens: Int, onTry: (String) -> Unit,
         user: (out: String) -> String, accept: suspend (text: String, out: String, label: String) -> T?,
+        image: ByteArray? = null, page: Boolean = false,
     ): T {
         val list = sources(ctx)
         if (list.isEmpty()) error("Yapay zeka kaynağı yok. Ana ekran › Yapay zeka: modeli indir ya da bir anahtar gir.")
@@ -184,8 +203,11 @@ object Notes {
             // Qwen İngilizce yazar (ML Kit çevirir); Gemma ve bulut modelleri doğrudan hedef dilde
             val out = if (s == "local" && !LocalLlm.selected(ctx).direct) "en" else lang
             val r = runCatching {
+                // resim sadece Gemini'ye (ayar açıksa); diğerleri yalnız metin
+                val img = image?.takeIf { s == "gemini" && sendImage(ctx) }
                 val text = if (s == "local") LocalLlm.ask(ctx, SYSTEM, user(out), maxTokens)
-                else Cloud.ask(ctx, Cloud.PROVIDERS.first { it.id == s }, SYSTEM, user(out))
+                else Cloud.ask(ctx, Cloud.PROVIDERS.first { it.id == s }, SYSTEM,
+                    (if (img != null) imageNote(page) else "") + user(out), maxTokens, img)
                 accept(text, out, lb) ?: error("$lb anlamsız cevap verdi")
             }
             r.onSuccess { return it }
@@ -195,8 +217,8 @@ object Notes {
     }
 
     /** Tek cümle: uyarlanmış çeviri + notlar. */
-    suspend fun ask(ctx: Context, ru: String, machine: String?, lang: String, onTry: (String) -> Unit = {}): Result =
-        run(ctx, lang, 320, onTry,
+    suspend fun ask(ctx: Context, ru: String, machine: String?, lang: String, image: ByteArray? = null, onTry: (String) -> Unit = {}): Result =
+        run(ctx, lang, 320, onTry, image = image, page = false,
             user = { out -> prompt(ru, machine?.takeIf { out == lang }, out) },
             accept = { text, out, lb ->
                 validate(parse(text, lb))?.let { r0 ->
@@ -211,8 +233,8 @@ object Notes {
         )
 
     /** Tüm ekran: bütün baloncuklar tek konuşma olarak, bağlama göre uyarlanmış çeviri (+ OCR düzeltmesi). */
-    suspend fun askBalloons(ctx: Context, lines: List<String>, lang: String, onTry: (String) -> Unit = {}): Balloons =
-        run(ctx, lang, (lines.size * 110 + 40).coerceAtMost(1600), onTry,
+    suspend fun askBalloons(ctx: Context, lines: List<String>, lang: String, image: ByteArray? = null, onTry: (String) -> Unit = {}): Balloons =
+        run(ctx, lang, (lines.size * 110 + 40).coerceAtMost(1600), onTry, image = image, page = true,
             user = { out -> balloonPrompt(lines, out) },
             accept = { text, out, lb ->
                 parseBalloonsFull(text, lines.size)?.let { list ->

@@ -133,3 +133,10 @@ argo, kültürel, ses efekti) · kelime kartları · sesli okuma (telefonun Rus�
 - Çözüm: `thinkingConfig.thinkingLevel = "low"` (bütün Flash modellerinde var; "minimal" 3.8-flash'ta yok), cevap hakkına +2048 düşünme payı, düşünce parçaları cevaba karışmaz, boş cevapta neden (`finishReason`) yazılır. Model seviyeyi tanımazsa (HTTP 400, eski 2.5) ayarsız bir kez daha denenir.
 - Bir kaynak olmayınca sonraki denenirken nedeni ekranda: "Gemma 3n · Google Gemini olmadı: …".
 - Telefonda ölçülmedi (anahtar telefonda).
+
+### 0.9.3 — Gemini resmi de görür
+- İnternet varken Gemini'ye metinle birlikte resim gider: tüm ekranda sayfanın kendisi (tek resim: istek sayısı artmaz), tek baloncukta o baloncuğun kırpıntısı. Uzun kenar en çok 1280 px, JPEG %80. İstemin başına "resim ekli; OCR'nin okuduğunu resimle karşılaştır, yanlış harfleri düzelt" eklenir.
+- Google belgesi (aistudio.google.com/docs/media-resolution): Gemini 3/4'te bir resim varsayılan ~1120 token. Ücretsiz kotanın kesin sayıları belgede yok (AI Studio'daki hesap sayfasında); sayfa başına tek istek olduğu için istek kotası değişmez, sadece token kullanımı artar.
+- Resim sadece Gemini'ye gider (Groq/OpenRouter/telefondaki model yalnız metin). Model resmi kabul etmezse (HTTP 400) resimsiz tekrar denenir. Düzeltme yine `PageText.acceptFix` sözlük korumasından geçer.
+- Ayar: Yapay zeka › Gelişmiş › "Gemini'ye baloncuğun resmini de gönder" (varsayılan açık).
+- Telefonda ölçülmedi (anahtar telefonda).

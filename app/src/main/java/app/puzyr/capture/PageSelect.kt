@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -58,6 +59,69 @@ fun gestureOf(moved: Float, heldMs: Long, slop: Float, longMs: Long): Gesture = 
     moved > slop -> Gesture.DRAG
     heldMs >= longMs -> Gesture.LONG_PRESS
     else -> Gesture.TAP
+}
+
+/**
+ * Parmak hareketi: çizerken [onStroke] (ekran koordinatı), parmak kalkınca [onEnd]
+ * (görüntü pikseli noktalar; moved=false ise dokunma).
+ */
+fun Modifier.drawGesture(
+    shotW: Int, shotH: Int, onStroke: (List<Offset>) -> Unit, onEnd: (points: List<Pt>, moved: Boolean) -> Unit,
+): Modifier = pointerInput(shotW, shotH) {
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        var points = listOf(down.position)
+        var moved = false
+        var lifted = false
+        while (!lifted) {
+            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+            points = points + c.position
+            if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+            if (moved) { c.consume(); onStroke(points) }
+            lifted = !c.pressed
+        }
+        onStroke(emptyList())
+        if (lifted && size.width > 0) onEnd(
+            points.map { Pt((it.x * shotW / size.width).roundToInt(), (it.y * shotH / size.height).roundToInt()) }, moved,
+        )
+    }
+}
+
+/** Çizilen noktalardan alan: kutu (ilk-son nokta) ya da serbest şekil; çok küçükse null. */
+fun newRegion(kind: RegionKind, id: Int, points: List<Pt>, shotW: Int, shotH: Int): Region? =
+    if (kind == RegionKind.BOX) Regions.box(id, points.first(), points.last(), shotW, shotH)
+    else Regions.free(id, points, shotW, shotH)
+
+/** Çizim sürerken görünen iz. */
+fun DrawScope.drawStroke(stroke: List<Offset>, kind: RegionKind) {
+    if (stroke.size < 2) return
+    if (kind == RegionKind.BOX) {
+        val a = stroke.first(); val b = stroke.last()
+        drawRect(
+            Axon.Halo, Offset(minOf(a.x, b.x), minOf(a.y, b.y)),
+            Size(kotlin.math.abs(a.x - b.x), kotlin.math.abs(a.y - b.y)), style = Stroke(width = 3f),
+        )
+    } else {
+        val path = Path().apply { stroke.forEachIndexed { i, o -> if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
+        drawPath(path, Axon.Halo, style = Stroke(width = 4f))
+    }
+}
+
+/** Kutu / serbest çizim seçimi (ve isteğe bağlı geri al). */
+@Composable
+fun ToolChips(tool: RegionKind, onTool: (RegionKind) -> Unit, modifier: Modifier = Modifier, onUndo: (() -> Unit)? = null) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(modifier.background(Axon.Graphite, shape).border(1.dp, Axon.Trait, shape).padding(4.dp)) {
+        @Composable
+        fun item(text: String, on: Boolean, click: () -> Unit) = Text(
+            text, style = MaterialTheme.typography.labelLarge, color = if (on) Axon.Vide else Axon.Encre,
+            modifier = Modifier.background(if (on) Axon.Halo else Axon.Graphite, shape)
+                .clickable(onClick = click).padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+        item("▭ " + S("kutu"), tool == RegionKind.BOX) { onTool(RegionKind.BOX) }
+        item("✎ " + S("serbest"), tool == RegionKind.FREE) { onTool(RegionKind.FREE) }
+        if (onUndo != null) item("↶", false, onUndo)
+    }
 }
 
 /**
@@ -193,21 +257,8 @@ fun FloatingBubble(label: String, onClick: () -> Unit) {
     }
 }
 
-/** Elle seçim araçları: kutu, serbest çizim, geri al. */
+/** Elle seçim araçları, ekranda sürüklenebilir şerit. */
 @Composable
 fun ToolStrip(tool: RegionKind, onTool: (RegionKind) -> Unit, onUndo: () -> Unit) {
-    Draggable(0.03f, 0.04f) { m ->
-        val shape = RoundedCornerShape(8.dp)
-        Row(m.background(Axon.Graphite, shape).border(1.dp, Axon.Trait, shape).padding(4.dp)) {
-            @Composable
-            fun item(text: String, on: Boolean, click: () -> Unit) = Text(
-                text, style = MaterialTheme.typography.labelLarge, color = if (on) Axon.Vide else Axon.Encre,
-                modifier = Modifier.background(if (on) Axon.Halo else Axon.Graphite, shape)
-                    .clickable(onClick = click).padding(horizontal = 10.dp, vertical = 6.dp),
-            )
-            item("▭ " + S("kutu"), tool == RegionKind.BOX) { onTool(RegionKind.BOX) }
-            item("✎ " + S("serbest"), tool == RegionKind.FREE) { onTool(RegionKind.FREE) }
-            item("↶", false, onUndo)
-        }
-    }
+    Draggable(0.03f, 0.04f) { m -> ToolChips(tool, onTool, m, onUndo) }
 }

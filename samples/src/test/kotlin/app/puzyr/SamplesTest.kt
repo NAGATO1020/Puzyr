@@ -88,7 +88,7 @@ class SamplesTest {
         val f1 get() = if (recall + precision == 0.0) 0.0 else 2 * recall * precision / (recall + precision)
     }
 
-    private val known: (String) -> Boolean = { Dictionary.lookup(it).isNotEmpty() }
+    private val known: (String) -> Boolean = { Dictionary.known(it) }
 
     @Test fun samples() {
         assumeTrue("ekran görüntüsü testi istenmedi (-Psamples=1)", mode.isNotBlank())

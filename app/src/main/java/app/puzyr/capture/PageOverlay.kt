@@ -3,15 +3,17 @@ package app.puzyr.capture
 import android.graphics.Paint
 import android.graphics.Path
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.sp
 import app.puzyr.ocr.PageText
 import app.puzyr.ocr.Region
@@ -25,17 +27,19 @@ private const val FREE_INSET = 0.08f
 /** Çevrilmiş sayfa: her alan beyaza boyanır, çevirisi üstüne yazılır. Çevirisi olmayan alana dokunulmaz. */
 @Composable
 fun PageOverlayLayer(
-    shotW: Int, shotH: Int, regions: List<Region>, texts: List<RegionText>, onTap: (Region) -> Unit,
+    shotW: Int, shotH: Int, regions: List<Region>, texts: List<RegionText>, tool: RegionKind,
+    onTap: (Region) -> Unit, onAdd: (Region) -> Unit,
 ) {
     val current by rememberUpdatedState(regions)
     val tap by rememberUpdatedState(onTap)
+    val add by rememberUpdatedState(onAdd)
+    val kind by rememberUpdatedState(tool)
+    var stroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
     Canvas(
-        Modifier.fillMaxSize().pointerInput(Unit) {
-            detectTapGestures { o ->
-                if (size.width == 0) return@detectTapGestures
-                val x = (o.x * shotW / size.width).toInt(); val y = (o.y * shotH / size.height).toInt()
-                Regions.hit(current, x, y)?.let { tap(it) }
-            }
+        // Dokun: ayrıntı. Sürükle: sayfaya yeni alan.
+        Modifier.fillMaxSize().drawGesture(shotW, shotH, { stroke = it }) { points, moved ->
+            if (!moved) Regions.hit(current, points.first().x, points.first().y)?.let { tap(it) }
+            else newRegion(kind, 0, points, shotW, shotH)?.let { add(it) }
         },
     ) {
         val sx = size.width / shotW; val sy = size.height / shotH
@@ -78,5 +82,6 @@ fun PageOverlayLayer(
                 }
             }
         }
+        drawStroke(stroke, kind)
     }
 }

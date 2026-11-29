@@ -150,6 +150,34 @@ class PageSession(private val ctx: Context, private val shot: Bitmap, private va
         translate(force = false)
     }
 
+    /** Tek alan: çiz → çevir (yeni sayfa) ya da çevrilmiş sayfaya yeni alan ekle. */
+    fun addRegion(r: Region) {
+        if (phase != Phase.TRANSLATED) {
+            finder?.cancel()
+            byLang.clear(); regions = emptyList(); texts = emptyList()
+            pageId = System.currentTimeMillis().toString(); imageSaved = false
+            phase = Phase.TRANSLATED
+        }
+        val empty = RegionText(null, null, null)
+        for (k in byLang.keys.toList()) byLang[k] = byLang.getValue(k) + empty
+        val id = (regions.maxOfOrNull { it.id } ?: 0) + 1
+        regions = regions + r.copy(id = id)
+        texts = byLang[lang] ?: (texts + empty)
+        panelOpen = false
+        translate(force = false)
+    }
+
+    /** Son eklenen alanı kaldırır; alan kalmazsa sayfa silinir. */
+    fun removeLast() {
+        if (regions.size <= 1) { delete(); return }
+        job?.cancel(); status = null
+        regions = regions.dropLast(1)
+        for (k in byLang.keys.toList()) byLang[k] = byLang.getValue(k).take(regions.size)
+        texts = byLang[lang] ?: texts.take(regions.size)
+        persist(null)
+        if (PageTranslator.needsRun(regions, byLang[lang], Notes.sources(ctx).isNotEmpty())) translate(force = false)
+    }
+
     fun setLang(l: String) {
         if (l == lang) return
         lang = l

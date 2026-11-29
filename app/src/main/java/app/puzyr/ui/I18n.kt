@@ -115,7 +115,7 @@ private val EN: Map<String, String> = mapOf(
     "Kelimeler · %d" to "Words · %d", "Gizle" to "Hide", "Göster" to "Show",
     "sözlükte: %s" to "dictionary: %s",
     "Biriktir · cümle sonraki sayfada devam ediyor" to "Collect · sentence continues on the next page",
-    "Uzun bas: kopyala. Sözlük: OpenRussian.org (CC BY-SA)." to "Long press: copy. Dictionary: OpenRussian.org (CC BY-SA).",
+    "Uzun bas: kopyala. Sözlük: OpenRussian.org ve Wiktionary (CC BY-SA)." to "Long press: copy. Dictionary: OpenRussian.org and Wiktionary (CC BY-SA).",
     "%s kopyalandı" to "%s copied", "Kopyalandı" to "Copied", "Okunuş" to "Pronunciation", "Kelime" to "Word",
     "%d. parça saklandı. Sonraki sayfada baloncuğa dokun." to "Part %d saved. Tap the bubble on the next page.",
     "Biriken parçalar · %d" to "Collected parts · %d", "Temizle" to "Clear", "Birlikte çevir" to "Translate together",
@@ -206,6 +206,7 @@ private val EN: Map<String, String> = mapOf(
     "%s sil (%s boşalt)" to "Delete %s (free %s)", "Modeli sil (%s boşalt)" to "Delete model (free %s)",
     "İndirme reddedildi (%d): anahtar yanlış ya da lisans henüz kabul edilmedi." to "Download refused (%d): wrong key or license not accepted yet.",
     // sayfa çevirisi
+    "Çevirmek istediğin yazının etrafını çiz" to "Draw around the text you want to translate",
     "%d alan seçildi" to "%d areas selected", "Alanları sırayla çiz, sonra baloncuğa dokun." to "Draw the areas in order, then tap the bubble.",
     "Dön: sürükle = yeni alan, uzun bas = sil." to "Back on the page: drag = new area, long press = delete.",
     "Elle · ben seçeyim" to "Manual · I'll select", "Geri dön" to "Back", "Onayla" to "Confirm",
@@ -300,7 +301,7 @@ private val FR: Map<String, String> = mapOf(
     "Kelimeler · %d" to "Mots · %d", "Gizle" to "Masquer", "Göster" to "Afficher",
     "sözlükte: %s" to "dictionnaire : %s",
     "Biriktir · cümle sonraki sayfada devam ediyor" to "Garder · la phrase continue page suivante",
-    "Uzun bas: kopyala. Sözlük: OpenRussian.org (CC BY-SA)." to "Appui long : copier. Dictionnaire : OpenRussian.org (CC BY-SA).",
+    "Uzun bas: kopyala. Sözlük: OpenRussian.org ve Wiktionary (CC BY-SA)." to "Appui long : copier. Dictionnaire : OpenRussian.org et Wiktionary (CC BY-SA).",
     "%s kopyalandı" to "%s copié", "Kopyalandı" to "Copié", "Okunuş" to "Prononciation", "Kelime" to "Mot",
     "%d. parça saklandı. Sonraki sayfada baloncuğa dokun." to "Partie %d gardée. Touche la bulle à la page suivante.",
     "Biriken parçalar · %d" to "Parties gardées · %d", "Temizle" to "Effacer", "Birlikte çevir" to "Traduire ensemble",
@@ -389,6 +390,7 @@ private val FR: Map<String, String> = mapOf(
     "%s sil (%s boşalt)" to "Supprimer %s (libère %s)", "Modeli sil (%s boşalt)" to "Supprimer le modèle (libère %s)",
     "İndirme reddedildi (%d): anahtar yanlış ya da lisans henüz kabul edilmedi." to "Téléchargement refusé (%d) : clé incorrecte ou licence pas encore acceptée.",
     // sayfa çevirisi
+    "Çevirmek istediğin yazının etrafını çiz" to "Entoure le texte que tu veux traduire",
     "%d alan seçildi" to "%d zones sélectionnées", "Alanları sırayla çiz, sonra baloncuğa dokun." to "Dessine les zones dans l'ordre, puis touche la bulle.",
     "Dön: sürükle = yeni alan, uzun bas = sil." to "Retour sur la page : glisser = nouvelle zone, appui long = supprimer.",
     "Elle · ben seçeyim" to "Manuel · je sélectionne", "Geri dön" to "Retour", "Onayla" to "Confirmer",

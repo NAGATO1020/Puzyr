@@ -25,7 +25,8 @@ object Dictionary {
         for (g in listOf("m", "f", "n", "pl")) for (k in listOf("nom", "gen", "dat", "acc", "inst", "prep")) add("decl_${g}_$k")
     }
 
-    data class Lemma(val accented: String, val pos: Char, val info: String, val en: String) {
+    /** [extra]: Wiktionary ile eklenen kelime (okunuş ve anlam için; OCR elemesinde sayılmaz, bkz. [known]). */
+    data class Lemma(val accented: String, val pos: Char, val info: String, val en: String, val extra: Boolean = false) {
         val bare get() = accented.replace("'", "")
     }
 
@@ -60,7 +61,7 @@ object Dictionary {
         if (buf != null) return
         lemmas =File(dir, "lemmas.tsv").readLines().filter { it.isNotEmpty() }.map {
             val c = it.split('\t')
-            Lemma(c[0], c.getOrElse(1) { "o" }.firstOrNull() ?: 'o', c.getOrElse(2) { "" }, c.getOrElse(3) { "" })
+            Lemma(c[0], c.getOrElse(1) { "o" }.firstOrNull() ?: 'o', c.getOrElse(2) { "" }, c.getOrElse(3) { "" }, c.getOrNull(4) == "w")
         }
         val raf = RandomAccessFile(File(dir, "forms.tsv"), "r")
         val b = raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length())
@@ -118,6 +119,12 @@ object Dictionary {
             Analysis(l, TAGS.getOrElse(p[1].toInt()) { "?" }, p[2].toInt(), p[3].toInt())
         }
     }
+
+    /**
+     * OCR için "gerçek kelime mi": yalnız çekirdek (OpenRussian) sözlük. Büyük sözlükteki nadir biçimler çizimden
+     * okunan çöpü kelime saydırıyordu (okuma testinde isabet 65 → 62).
+     */
+    fun known(word: String): Boolean = lookup(word).any { !it.lemma.extra }
 
     /** Ё geri getirme: bütün çözümler aynı yerde ё diyorsa koy, yoksa dokunma. */
     fun restoreYo(word: String, a: List<Analysis>): String {

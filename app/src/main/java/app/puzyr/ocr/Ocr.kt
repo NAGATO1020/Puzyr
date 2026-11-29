@@ -125,7 +125,7 @@ object Ocr {
      */
     fun cleanFull(raw: String): String {
         if (!Dictionary.ready) return TextCleaner.clean(raw)
-        val known: (String) -> Boolean = { Dictionary.lookup(it).isNotEmpty() }
+        val known: (String) -> Boolean = { Dictionary.known(it) }
         return PageText.correct(TextCleaner.clean(PageText.keepRussianLines(raw, known)), known)
     }
 
@@ -133,7 +133,7 @@ object Ocr {
     fun cleanBlock(raw: String): String {
         val s = TextCleaner.clean(raw)
         if (!Dictionary.ready) return s
-        return PageText.correct(s) { Dictionary.lookup(it).isNotEmpty() }
+        return PageText.correct(s) { Dictionary.known(it) }
     }
 
     /** Kenarlardaki siyah bantları (durum çubuğu, sayfa dışı) kırpar. */

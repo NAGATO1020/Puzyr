@@ -16,7 +16,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -144,9 +143,9 @@ class CaptureActivity : ComponentActivity() {
 private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var viewSize by remember { mutableStateOf(IntSize.Zero) }
-    var start by remember { mutableStateOf<Offset?>(null) }
-    var end by remember { mutableStateOf<Offset?>(null) }
+    // Tek alan çizimi (görüntü pikseli) ve çizim sürerken ekrandaki iz
+    var drawn by remember { mutableStateOf<Region?>(null) }
+    var stroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var selection by remember { mutableStateOf<Pair<Bitmap, Boolean>?>(null) } // görüntü, tüm ekran mı
     var busy by remember { mutableStateOf<String?>(null) }
     var reading by remember { mutableStateOf<Reading?>(null) }
@@ -158,20 +157,6 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
     // Tüm sayfa: seçim, çevrilmiş sayfa ve hafızası. [detail]: ayrıntısı açılan alanın kimliği
     val page = remember { PageSession(ctx, shot, scope) }
     var detail by remember { mutableStateOf<Int?>(null) }
-
-    fun cropFromView(): Bitmap? {
-        val s = start ?: return null
-        val e = end ?: return null
-        if (viewSize.width == 0) return null
-        val sx = shot.width.toFloat() / viewSize.width
-        val sy = shot.height.toFloat() / viewSize.height
-        val l = (min(s.x, e.x) * sx).toInt().coerceIn(0, shot.width - 1)
-        val t = (min(s.y, e.y) * sy).toInt().coerceIn(0, shot.height - 1)
-        val r = (max(s.x, e.x) * sx).toInt().coerceIn(l + 1, shot.width)
-        val b = (max(s.y, e.y) * sy).toInt().coerceIn(t + 1, shot.height)
-        if (r - l < 20 || b - t < 20) return null
-        return Bitmap.createBitmap(shot, l, t, r - l, b - t)
-    }
 
     /** Metin elde → ё düzeltme + okunuş + çeviri + kelimeler (sözlük + dilbilgisi). */
     suspend fun explain(text: String, conf: Int, hash: Long, fromCache: Boolean): Reading {
@@ -262,7 +247,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
 
     fun closeDetail() { detail = null; reading = null; selection = null }
 
-    LaunchedEffect(Unit) { page.open(lang) { start == null && reading == null && busy == null } }
+    LaunchedEffect(Unit) { page.open(lang) { drawn == null && reading == null && busy == null } }
 
     LaunchedEffect(lang) {
         page.setLang(lang)
@@ -282,36 +267,44 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
             bitmap = shot.asImageBitmap(),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
-            modifier = Modifier
-                .fillMaxSize()
-                .onSizeChanged { viewSize = it }
-                .pointerInput(idle) {
-                    if (idle) detectDragGestures(
-                        onDragStart = { start = it; end = it; reading = null; selection = null },
-                        onDrag = { change, _ -> end = change.position },
-                        // kutu çizildi: "Çevir" düğmesi görünsün
-                        onDragEnd = { hidden = false },
-                    )
-                },
+            modifier = Modifier.fillMaxSize(),
         )
-        if (idle) Canvas(Modifier.fillMaxSize()) {
-            val s = start; val e = end
-            if (s != null && e != null) {
-                val rect = Rect(Offset(min(s.x, e.x), min(s.y, e.y)), Offset(max(s.x, e.x), max(s.y, e.y)))
-                drawRect(Color(0x33D9C7A3), rect.topLeft, rect.size)
-                drawRect(Axon.Halo, rect.topLeft, rect.size, style = Stroke(width = 3f))
+        if (idle) Canvas(
+            Modifier.fillMaxSize().drawGesture(shot.width, shot.height, {
+                if (it.isNotEmpty()) { drawn = null; reading = null; selection = null }
+                stroke = it
+            }) { points, moved ->
+                // alan çizildi: "Çevir" düğmesi görünsün
+                if (moved) { drawn = newRegion(page.tool, 1, points, shot.width, shot.height); hidden = false }
+            },
+        ) {
+            drawStroke(stroke, page.tool)
+            val r = drawn
+            if (r != null && stroke.isEmpty()) {
+                val sx = size.width / shot.width; val sy = size.height / shot.height
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    if (r.path.isEmpty()) addRect(Rect(r.box.l * sx, r.box.t * sy, r.box.r * sx, r.box.b * sy))
+                    else {
+                        r.path.forEachIndexed { i, p -> if (i == 0) moveTo(p.x * sx, p.y * sy) else lineTo(p.x * sx, p.y * sy) }
+                        close()
+                    }
+                }
+                drawPath(path, Color(0x33D9C7A3)); drawPath(path, Axon.Halo, style = Stroke(width = 3f))
             }
         }
         if (phase == Phase.SELECTING || phase == Phase.CONFIRM) {
             PageSelectLayer(shot.width, shot.height, page.selection, page.tool, page.auto, page.mode) { page.selection = it }
         }
         if (phase == Phase.TRANSLATED) {
-            PageOverlayLayer(shot.width, shot.height, page.regions, page.texts) { openDetail(it) }
+            PageOverlayLayer(
+                shot.width, shot.height, page.regions, page.texts, page.tool,
+                onTap = { openDetail(it) }, onAdd = { closeDetail(); page.addRegion(it) },
+            )
         }
 
-        if (idle && start == null) {
+        if (idle && drawn == null && stroke.isEmpty()) {
             Text(
-                S("Çevirmek istediğin yazının etrafına bir kutu çiz"),
+                S("Çevirmek istediğin yazının etrafını çiz"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Axon.Encre,
                 modifier = Modifier
@@ -337,6 +330,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                 ToolStrip(page.tool, onTool = { page.tool = it }, onUndo = { page.selection = page.selection.undo() })
                 FloatingBubble("П ${page.selection.regions.size}") { page.toConfirm() }
             } else {
+                ToolStrip(page.tool, onTool = { page.tool = it }, onUndo = { page.removeLast() })
                 FloatingBubble("П") { page.panelOpen = true }
             }
         }
@@ -476,18 +470,19 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                     }
                     if (idle) Hairline()
                 }
+                if (idle) ToolChips(page.tool, onTool = { page.tool = it; drawn = null }, Modifier.padding(start = 16.dp, top = 10.dp))
                 if (idle) Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     GhostButton(S("Kapat"), onClick = onClose)
                     GhostButton(S("Tüm ekran"), onClick = {
-                        start = null; end = null; reading = null; selection = null
+                        drawn = null; reading = null; selection = null
                         page.choose()
                     }, enabled = busy == null)
                     PrimaryButton(S("Çevir"), onClick = {
-                        cropFromView()?.let { selection = it to false; process(it, false) }
-                    }, enabled = start != null && busy == null, modifier = Modifier.weight(1f))
+                        drawn?.let { r -> drawn = null; reading = null; selection = null; page.addRegion(r) }
+                    }, enabled = drawn != null && busy == null, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -634,7 +629,7 @@ private fun ResultPanel(
     GhostButton(S("Biriktir · cümle sonraki sayfada devam ediyor"), onClick = { onCollect(edited.trim()) }, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(12.dp))
     Text(
-        S("Uzun bas: kopyala. Sözlük: OpenRussian.org (CC BY-SA)."),
+        S("Uzun bas: kopyala. Sözlük: OpenRussian.org ve Wiktionary (CC BY-SA)."),
         style = t.bodySmall, color = Axon.Cendre,
     )
 }

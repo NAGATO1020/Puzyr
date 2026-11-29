@@ -1,5 +1,6 @@
 ﻿# Rusça sözlüğü uygulamaya gömülecek küçük dosyalara çevirir.
 # Kaynak: OpenRussian.org verisi (CC BY-SA 4.0), github.com/Badestrand/russian-dictionary
+# Sonra: python scripts/extend-dict-wiktionary.py <ru.jsonl>  (Wiktionary ile büyütür; bkz. o dosya)
 # Çıktı:
 #   app/src/main/assets/dict/lemmas.tsv  satır = sözlük biçimi: vurgulu \t tür \t bilgi \t İngilizce anlam
 #   app/src/main/assets/dict/forms.tsv   satır = biçim (küçük harf, ё→е) \t lemmaNo:etiket:vurgulu|...   (sıralı, ikili arama için)

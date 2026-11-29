@@ -60,7 +60,7 @@ object TextFinder {
         val letters = words.sumOf { it.length }
         if (letters < 2) return false
         if (!Dictionary.ready) return letters >= 3
-        return PageText.isRussian(ru) { Dictionary.lookup(it).isNotEmpty() }
+        return PageText.isRussian(ru) { Dictionary.known(it) }
     }
 
     /** Satır kutularını baloncuklara birleştirir (PageText.group: ekran görüntüsü testi de aynı kodu kullanır). */

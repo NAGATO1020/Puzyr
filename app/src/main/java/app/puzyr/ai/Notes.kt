@@ -47,14 +47,39 @@ object Notes {
     /** Tek kelimelik baloncuk (isim, ünlem…) için yapay zekaya gerek yok: sözlük ve çeviri yeter. */
     fun worthAsking(ru: String) = TextCleaner.words(ru).size >= 2
 
+    /** Örnekler hedef dilde: İngilizce örnek görünce model notları İngilizce yazıyordu. */
+    private class Example(val literally: String, val tr: String, val note: String, val b1: String, val b2: String)
+
+    private val examples = mapOf(
+        "en" to Example("literally", "Break a leg!", "\"neither down nor feather\" → \"good luck\" (old hunters' saying)",
+            "No way!", "You're something else…"),
+        "fr" to Example("littéralement", "Bonne chance !", "\"ni duvet ni plume\" → \"bonne chance\" (vieux dicton de chasseurs)",
+            "Sans blague !", "T'es vraiment incroyable…"),
+        "tr" to Example("kelimesi kelimesine", "Bol şans!", "\"ne hav ne tüy\" → \"bol şans\" (eski avcı sözü)",
+            "Hadi canım!", "Sen de amma adamsın…"),
+    )
+
+    /** Dil kuralı: bütün kelimeler hedef dilde, başka dil karışmaz. */
+    private fun onlyRule(l: String) =
+        "Write every word of the translations and notes in $l. Never mix in words from Spanish, Italian, Portuguese, " +
+            "German, English, Turkish or any other language (except the Russian quoted inside «»).\n"
+
+    /** Dil kontrolünden geçemeyen cevaptan sonra aynı modele giden düzeltme isteği. */
+    fun retryNote(words: List<String>, out: String): String {
+        val l = langName[out] ?: "English"
+        return "\n\nYour previous answer was rejected: these words are not $l: ${words.take(6).joinToString(", ")}. " +
+            "Write the whole answer again in exactly the same format, every word in $l."
+    }
+
     fun prompt(ru: String, machine: String?, out: String): String {
         val l = langName[out] ?: "English"
+        val ex = examples[out] ?: examples.getValue("en")
         return buildString {
             append("Example\n")
             append("Russian: «Ни пуха нп пера!»\n")
             append("RUSSIAN: Ни пуха ни пера!\n")
-            append("TRANSLATION: Break a leg!\n")
-            append("NOTE: «ни пуха ни пера» = literally \"neither down nor feather\" → \"good luck\" (old hunters' saying)\n\n")
+            append("TRANSLATION: ").append(ex.tr).append("\n")
+            append("NOTE: «ни пуха ни пера» = ").append(ex.literally).append(" ").append(ex.note).append("\n\n")
             append("Now translate this line\n")
             append("Russian: «").append(ru).append("»\n")
             if (!machine.isNullOrBlank()) append("Rough machine translation (may be wrong): «").append(machine).append("»\n")
@@ -62,24 +87,44 @@ object Notes {
             append("RUSSIAN: <the same Russian line with only the OCR letter mistakes fixed; if nothing is wrong, copy it unchanged>\n")
             append("TRANSLATION: <one natural line in $l, same tone; slang stays slang>\n")
             append("NOTE: <only for an idiom, slang, proverb, cultural reference, wordplay, swear word or sound effect: ")
-            append("«Russian words» = literally \"…\" → real meaning>\n")
-            append("At most 2 NOTE lines. If there is nothing special, write exactly: NOTE: -")
+            append("«Russian words» = ").append(ex.literally).append(" \"…\" → real meaning, written in $l>\n")
+            append("At most 2 NOTE lines. If there is nothing special, write exactly: NOTE: -\n")
+            append(onlyRule(l))
         }
     }
 
     fun balloonPrompt(lines: List<String>, out: String): String {
         val l = langName[out] ?: "English"
+        val ex = examples[out] ?: examples.getValue("en")
         return buildString {
             append("Example\n")
             append("1: «Да ладно!»\n2: «Ну ты даёшъ…»\n")
-            append("1: Да ладно! => No way!\n2: Ну ты даёшь… => You're something else…\n\n")
+            append("1: Да ладно! => ").append(ex.b1).append("\n2: Ну ты даёшь… => ").append(ex.b2).append("\n\n")
             append("Now these speech balloons from one comic page, in reading order. They are one conversation: ")
             append("use the context to choose the right meaning.\n")
             lines.forEachIndexed { i, s -> append(i + 1).append(": «").append(s).append("»\n") }
             append("\nAnswer in ").append(l).append(". One line per balloon, in exactly this format:\n")
             lines.indices.forEach { append(it + 1).append(": <Russian with only OCR letter mistakes fixed> => <natural $l translation>\n") }
+            append(onlyRule(l))
         }
     }
+
+    /**
+     * Dil kontrolü (tek cümle). Çeviride yabancı kelime varsa [WrongLanguage]. Notlarda varsa: [last] değilse
+     * yine [WrongLanguage] (model düzeltsin), son denemede o notlar atılır (asıl iş çeviri).
+     */
+    fun checkLanguage(r: Result, lang: String, last: Boolean): Result {
+        val bad = LangCheck.foreign(r.natural.orEmpty(), lang)
+        if (bad.isNotEmpty()) throw WrongLanguage(bad)
+        val noteBad = r.notes.flatMap { LangCheck.foreign(it, lang) }.distinct()
+        if (noteBad.isEmpty()) return r
+        if (!last) throw WrongLanguage(noteBad)
+        return r.copy(notes = r.notes.filter { LangCheck.foreign(it, lang).isEmpty() })
+    }
+
+    /** Geçmişten gelen kayıt: çevirisi başka dil karışıksa kullanılmaz (yeniden sorulur), yabancı notlar atılır. */
+    fun checkedCache(r: Result?, lang: String): Result? =
+        r?.let { runCatching { checkLanguage(it, lang, last = true) }.getOrNull() }
 
     /** Kiril harf oranı: modelin Rusça yazıp yazmadığını anlamak için. */
     fun cyrRatio(s: String): Double {
@@ -185,10 +230,12 @@ object Notes {
     /**
      * Kaynakları sırayla dener. [out]: modelin yazacağı dil (telefondaki model: hep İngilizce).
      * [accept] cevabı kabul ederse sonucu döndürür; etmezse sıradaki kaynak.
+     * Dil kontrolü ([WrongLanguage]): aynı kaynağa yabancı kelimeler söylenip bir kez daha sorulur
+     * ([accept]'in last=true denemesi); yine olmazsa sıradaki kaynak. Kontrolsüz cevap gösterilmez.
      */
     private suspend fun <T> run(
         ctx: Context, lang: String, maxTokens: Int, onTry: (String) -> Unit,
-        user: (out: String) -> String, accept: suspend (text: String, out: String, label: String) -> T?,
+        user: (out: String) -> String, accept: suspend (text: String, out: String, label: String, last: Boolean) -> T?,
         image: ByteArray? = null, page: Boolean = false,
     ): T {
         val list = sources(ctx)
@@ -205,10 +252,20 @@ object Notes {
             val r = runCatching {
                 // resim sadece Gemini'ye (ayar açıksa); diğerleri yalnız metin
                 val img = image?.takeIf { s == "gemini" && sendImage(ctx) }
-                val text = if (s == "local") LocalLlm.ask(ctx, SYSTEM, user(out), maxTokens)
+                suspend fun call(extra: String) = if (s == "local") LocalLlm.ask(ctx, SYSTEM, user(out) + extra, maxTokens)
                 else Cloud.ask(ctx, Cloud.PROVIDERS.first { it.id == s }, SYSTEM,
-                    (if (img != null) imageNote(page) else "") + user(out), maxTokens, img)
-                accept(text, out, lb) ?: error("$lb anlamsız cevap verdi")
+                    (if (img != null) imageNote(page) else "") + user(out) + extra, maxTokens, img)
+                val first = try {
+                    accept(call(""), out, lb, false)
+                } catch (e: WrongLanguage) {
+                    onTry("$lb · ${e.message}")
+                    try {
+                        accept(call(retryNote(e.words, out)), out, lb, true)
+                    } catch (e2: WrongLanguage) {
+                        throw IllegalStateException("$lb ${e2.message}")
+                    }
+                }
+                first ?: error("$lb anlamsız cevap verdi")
             }
             r.onSuccess { return it }
             last = r.exceptionOrNull() ?: last
@@ -220,9 +277,9 @@ object Notes {
     suspend fun ask(ctx: Context, ru: String, machine: String?, lang: String, image: ByteArray? = null, onTry: (String) -> Unit = {}): Result =
         run(ctx, lang, 320, onTry, image = image, page = false,
             user = { out -> prompt(ru, machine?.takeIf { out == lang }, out) },
-            accept = { text, out, lb ->
+            accept = { text, out, lb, last ->
                 validate(parse(text, lb))?.let { r0 ->
-                    val r = r0.copy(fixed = guard(ru, r0.fixed))
+                    val r = checkLanguage(r0, out, last).copy(fixed = guard(ru, r0.fixed))
                     if (out == lang) r
                     else r.copy(
                         natural = r.natural?.let { Translator.fromEnglish(it, lang) },
@@ -236,9 +293,11 @@ object Notes {
     suspend fun askBalloons(ctx: Context, lines: List<String>, lang: String, image: ByteArray? = null, onTry: (String) -> Unit = {}): Balloons =
         run(ctx, lang, (lines.size * 110 + 40).coerceAtMost(1600), onTry, image = image, page = true,
             user = { out -> balloonPrompt(lines, out) },
-            accept = { text, out, lb ->
+            accept = { text, out, lb, _ ->
                 parseBalloonsFull(text, lines.size)?.let { list ->
                     val tr = list.map { it.second }
+                    val bad = tr.flatMap { LangCheck.foreign(it, out) }.distinct()
+                    if (bad.isNotEmpty()) throw WrongLanguage(bad)
                     Balloons(
                         if (out == lang) tr else tr.map { Translator.fromEnglish(it, lang) },
                         list.mapIndexed { i, p -> guard(lines[i], p.first) },

@@ -868,7 +868,9 @@ private fun AiNotes(ru: String, machine: String?, lang: String, image: Bitmap?, 
     val t = MaterialTheme.typography
     var result by remember(ru, lang) {
         // eski sürümlerden kalan bozuk notlar (Rusça yazılmış vb.) kabul edilmez, yeniden sorulur
-        mutableStateOf(History.findNotes(ctx, ru, lang)?.let { (s, n, l) -> app.puzyr.ai.Notes.validate(app.puzyr.ai.Notes.Result(n, l, s)) })
+        // dil karışık kayıtlar da (Fransızca içinde "pequeño") kabul edilmez
+        mutableStateOf(History.findNotes(ctx, ru, lang)?.let { (s, n, l) ->
+            app.puzyr.ai.Notes.checkedCache(app.puzyr.ai.Notes.validate(app.puzyr.ai.Notes.Result(n, l, s)), lang) })
     }
     var status by remember(ru, lang) { mutableStateOf<String?>(null) }
     var running by remember(ru, lang) { mutableStateOf(false) }

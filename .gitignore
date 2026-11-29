@@ -1,5 +1,6 @@
 .gradle/
 build/
+build-train/
 local.properties
 *.iml
 .idea/
@@ -11,3 +12,5 @@ keystore.properties
 release-out/
 # Çizgi roman sayfaları telif hakkı içerir: herkese açık depoya girmez, sadece yerelde/Axon'da
 ocr-samples/
+# Tesseract eğitimi: yazı tipleri, üretilen veri, modeller (büyük; depoya girmez)
+ocr-train/

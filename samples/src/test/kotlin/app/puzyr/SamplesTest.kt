@@ -35,6 +35,11 @@ class SamplesTest {
     private val mode = System.getProperty("puzyr.samples").orEmpty()
     private val root = File(System.getProperty("puzyr.root") ?: "..")
     private val dir = File(root, "ocr-samples")
+    /** -Ptessdata=<klasör>: başka bir rus.traineddata ile ölç (eğitilmiş model). Boşsa uygulamanınki. */
+    private val model = System.getProperty("puzyr.tessdata").orEmpty().let { if (it.isBlank()) null else File(it).let { f -> if (f.isAbsolute) f else File(root, it) } }
+    /** -Psplit=test: sadece ölçüm sayfaları (Split, ocr-samples/split.tsv); eğitimde kullanılan sayfalar ölçülmez. */
+    private val split = System.getProperty("puzyr.split").orEmpty()
+    private val tag = (if (model == null) "" else "-model") + (if (split.isBlank()) "" else "-$split")
 
     private val whitelist = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхcчшщъыьэюя".replace('c', 'ц') +
         "0123456789.,!?…-–—«»\"'():;* "
@@ -91,11 +96,13 @@ class SamplesTest {
         Dictionary.loadFrom(File(root, "app/src/main/assets/dict"))
 
         val truth = parseTranscripts(File(dir, "transcripts.txt").readText())
-        val files = mapFiles(truth.keys.toList())
+        val parts = Split.load(dir, truth.keys)
+        val files = mapFiles(truth.keys.toList()).filter { split.isBlank() || parts[it.first] == split }
         println("Görüntü: ${files.size} / transcript: ${truth.size}")
 
         if (mode == "explore") { explore(files, truth); return }
 
+        model?.let { println("Model: $it (rapor report$tag.tsv; baseline değişmez)") }
         val started = System.currentTimeMillis()
         val scores = run(APP, files, truth, save = true)
         val mean = scores.map { it.f1 }.average()
@@ -104,25 +111,28 @@ class SamplesTest {
             scores.forEach { append("${it.name}\t${pct(it.recall)}\t${pct(it.precision)}\t${pct(it.f1)}\t${it.words}\n") }
             append("ORTALAMA\t${pct(scores.map { it.recall }.average())}\t${pct(scores.map { it.precision }.average())}\t${pct(mean)}\t${scores.sumOf { it.words }}\n")
         }
-        File(dir, "report.tsv").writeText(report)
+        File(dir, "report$tag.tsv").writeText(report)
         println(report)
         println("Süre: ${(System.currentTimeMillis() - started) / 1000} sn")
 
         val baseFile = File(dir, "baseline.tsv")
-        if (mode == "baseline" || !baseFile.exists()) {
+        if (model == null && split.isBlank() && (mode == "baseline" || !baseFile.exists())) {
             baseFile.writeText(report)
             println("Karşılaştırma noktası kaydedildi: $baseFile")
             return
         }
         val base = baseFile.readLines().drop(1).associate { l -> l.split('\t').let { it[0] to it[3].toDouble() / 100 } }
-        val baseMean = base["ORTALAMA"] ?: 0.0
+        // Sadece iki ölçümde de olan sayfalar karşılaştırılır (yeni eklenen sayfalar / bölme ortalamayı kaydırmasın)
+        val common = scores.filter { it.name in base }
+        val baseMean = common.map { base.getValue(it.name) }.average()
+        val nowMean = common.map { it.f1 }.average()
         val worse = scores.filter { s -> base[s.name]?.let { s.f1 < it - 0.15 } == true }
         val better = scores.filter { s -> base[s.name]?.let { s.f1 > it + 0.05 } == true }
-        println("Önceki ortalama F1 ${pct(baseMean)} → şimdi ${pct(mean)}")
+        println("Önceki ortalama F1 ${pct(baseMean)} → şimdi ${pct(nowMean)} (ortak ${common.size} sayfa; yeni sayfalar dahil tüm ortalama ${pct(mean)})")
         better.forEach { println("  iyileşti: ${it.name} ${pct(base.getValue(it.name))} → ${pct(it.f1)}") }
         worse.forEach { println("  KÖTÜLEŞTİ: ${it.name} ${pct(base.getValue(it.name))} → ${pct(it.f1)}") }
-        if (mean < baseMean - 0.02 || worse.isNotEmpty()) {
-            fail("Okuma kalitesi düştü: ortalama ${pct(baseMean)} → ${pct(mean)}, kötüleşen ${worse.size} görüntü")
+        if (nowMean < baseMean - 0.02 || worse.isNotEmpty()) {
+            fail("Okuma kalitesi düştü: ortalama ${pct(baseMean)} → ${pct(nowMean)}, kötüleşen ${worse.size} görüntü")
         }
     }
 
@@ -149,7 +159,7 @@ class SamplesTest {
     }
 
     private fun run(c: Cfg, files: List<Pair<String, File>>, truth: Map<String, String>, save: Boolean): List<Score> {
-        val tessdata = File(root, "app/src/main/assets/tessdata").absolutePath
+        val tessdata = (model ?: File(root, "app/src/main/assets/tessdata")).absolutePath
         val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 6)
         val pool = Executors.newFixedThreadPool(threads)
         val local = ThreadLocal.withInitial {
@@ -165,7 +175,7 @@ class SamplesTest {
                 val t = local.get(); t.setPageSegMode(c.psm)
                 val src = ImageIO.read(file) ?: error("okunamadı: $file")
                 val (raw, read) = if (c.balloons) balloons(t, src, c) else t.doOCR(prepare(src, c)).let { it to post(it, c) }
-                if (save) File(dir, "out").apply { mkdirs() }.resolve("$name.txt").writeText("$raw\n----- sonuç -----\n$read\n")
+                if (save) File(dir, "out$tag").apply { mkdirs() }.resolve("$name.txt").writeText("$raw\n----- sonuç -----\n$read\n")
                 score(name, truth.getValue(name), read)
             }
         }.map { it.get() }
@@ -217,7 +227,7 @@ class SamplesTest {
     private fun pct(d: Double) = "%.1f".format(java.util.Locale.ROOT, d * 100)
 
     /** "### ad" başlıklı bölümler. */
-    private fun parseTranscripts(text: String): Map<String, String> {
+    fun parseTranscripts(text: String): Map<String, String> {
         val m = linkedMapOf<String, String>()
         var name: String? = null
         val sb = StringBuilder()
@@ -235,16 +245,19 @@ class SamplesTest {
      * webp-N → real/N.webp. Zaman damgalı adlar ("19.39.29 (1)") asıl dosya adlarıdır;
      * sample-NN.jpeg bu adların ".jpeg" ekli sıralamasıyla numaralandı ("19.39.29 (1).jpeg" < "19.39.29.jpeg").
      */
-    private fun mapFiles(names: List<String>): List<Pair<String, File>> {
+    fun mapFiles(names: List<String>): List<Pair<String, File>> {
         val real = File(dir, "real")
         val webp = names.filter { it.startsWith("webp-") }.map { it to File(real, it.removePrefix("webp-") + ".webp") }
-        val jpeg = names.filterNot { it.startsWith("webp-") }.sortedBy { "$it.jpeg" }
+        // Yeni sayfalar kendi adıyla durur ("12.10.06" → real/12.10.06.jpeg); eskiler sample-NN (sadece onlar arasında sıralı)
+        val rest = names.filterNot { it.startsWith("webp-") }
+        val direct = rest.map { it to File(real, "$it.jpeg") }.filter { it.second.exists() }
+        val legacy = rest.filter { n -> direct.none { it.first == n } }.sortedBy { "$it.jpeg" }
             .mapIndexed { i, n -> n to File(real, "sample-%02d.jpeg".format(i + 1)) }
-        return (webp + jpeg).filter { it.second.exists() }
+        return (webp + legacy + direct).filter { it.second.exists() }
     }
 
     /** Telefondaki Ocr.prepare ile aynı adımlar: gri ton, (kırp), büyüt, (siyah-beyaz), koyu zeminse ters çevir. */
-    private fun prepare(src: BufferedImage, c: Cfg): BufferedImage {
+    fun prepare(src: BufferedImage, c: Cfg): BufferedImage {
         var w = src.width; var h = src.height
         var lum = IntArray(w * h)
         for (y in 0 until h) for (x in 0 until w) {

@@ -18,7 +18,8 @@ object Cloud {
     val PROVIDERS = listOf(
         Provider("gemini", "Google Gemini", "gemini-flash-latest", "https://aistudio.google.com/apikey"),
         Provider("groq", "Groq", "llama-3.3-70b-versatile", "https://console.groq.com/keys"),
-        Provider("openrouter", "OpenRouter", "meta-llama/llama-3.3-70b-instruct:free", "https://openrouter.ai/keys"),
+        // ":free" modeller ücretsiz (0 $), ama OpenRouter onları zamanla kaldırıyor (llama-3.3-70b:free kalktı, 2026-11).
+        Provider("openrouter", "OpenRouter", "google/gemma-4-31b-it:free", "https://openrouter.ai/keys"),
     )
 
     fun key(ctx: Context, p: Provider) = SecretStore.get(ctx, "key_${p.id}")
@@ -36,9 +37,24 @@ object Cloud {
             when (p.id) {
                 "gemini" -> gemini(key, m, system, user, maxTokens, image)
                 "groq" -> openAi("https://api.groq.com/openai/v1/chat/completions", key, m, system, user, maxTokens)
-                else -> openAi("https://openrouter.ai/api/v1/chat/completions", key, m, system, user, maxTokens)
+                else -> openRouter(key, m, system, user, maxTokens)
             }
         }
+
+    /** Model kaldırılmışsa (400/404) OpenRouter'ın ücretsiz yönlendiricisi: o an çalışan bir ücretsiz modeli seçer, 0 $. */
+    private const val OPENROUTER_FREE = "openrouter/free"
+
+    private fun openRouter(key: String, model: String, system: String, user: String, maxTokens: Int): String {
+        val url = "https://openrouter.ai/api/v1/chat/completions"
+        return try {
+            openAi(url, key, model, system, user, maxTokens)
+        } catch (e: IllegalStateException) {
+            val m = e.message.orEmpty()
+            val gone = (m.startsWith("HTTP 404") || m.startsWith("HTTP 400")) && m.contains("model", ignoreCase = true)
+            if (!gone || model == OPENROUTER_FREE) throw e
+            openAi(url, key, OPENROUTER_FREE, system, user, maxTokens)
+        }
+    }
 
     /**
      * Yeni Gemini modelleri (3.x, gemini-flash-latest) varsayılan olarak düşünür; düşünme tamamen kapatılamıyor ve

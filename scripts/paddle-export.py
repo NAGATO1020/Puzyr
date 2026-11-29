@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
-"""PaddleOCR modellerini ONNX'e çevirir .
+"""PaddleOCR modellerini ONNX'e çevirir (bilgisayarda). Ayrı ortam: ocr-train/paddle/venv-export
+(paddlepaddle==3.1.0 paddle2onnx==2.0.2rc3 onnx==1.17.0 onnxruntime pyyaml setuptools; Windows'ta başka
+sürümlerde dönüştürücü açılmadı).
 
   python scripts/paddle-export.py            -> çevir
   python scripts/paddle-export.py --check 4  -> Paddle ile ONNX Runtime çıktısını karşılaştır

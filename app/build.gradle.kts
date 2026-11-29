@@ -50,7 +50,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    androidResources { noCompress += "traineddata" }
+    androidResources { noCompress += listOf("traineddata", "onnx") }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -76,6 +76,8 @@ dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.17.1")
     // Yazı bölgesi bulucu (çevrimdışı, modeli APK içinde): sadece kutuları kullanırız, okumayı Tesseract yapar
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // PaddleOCR modellerini (ONNX) telefonda çalıştırır
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303") // birim testlerinde Android'in org.json'u boş taklit
 }

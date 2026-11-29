@@ -147,4 +147,12 @@ argo, kültürel, ses efekti) · kelime kartları · sesli okuma (telefonun Rus�
 - Veri 2, gerçek sayfalar (Faruk'un kararı, 2026-11-29): `ocr-samples/split.tsv` sayfaları sabit kuralla böler (CRC32(ad) % 10 < 7 → eğitim; şimdi 68 eğitim / 34 ölçüm). `RealLinesTest` sadece eğitim sayfalarında satır kutularını bulur, okunan satırı transcriptte düzenleme mesafesiyle arar (en çok %25 fark, kelime sınırına en çok 2 harf genişletme, satır sonu tiresi korunur, en az 4 harf). Kırpıntılar sadece bilgisayarda kalır.
 - Ölçüm: `gradlew :samples:test -Psamples=1 -Psplit=test -Ptessdata=<klasör>`, eski ve yeni model aynı 34 ölçüm sayfasında. `-Ptrainbuild` ayrı derleme klasörü (başka oturumun testiyle çakışmasın). Baseline karşılaştırması artık sadece ortak sayfalarda.
 - Sonuçlar (ölçüm sayfaları, bulma / isabet / F1): mevcut model 69.6 / 70.2 / **69.7** · yazı tipi 4000 satır, 3000 adım: (eski ölçüm, tüm sayfalar) 67.1 → 66.6 · yazı tipi 10000 satır, 10000 adım: 69.4 / 72.8 / **70.8** · + gerçek satırlar (2+ harf, x3): 73.2 / 65.8 / 68.8 (çizimdeki lekeleri kısa kelime diye okumaya başladı) · **+ gerçek satırlar (4+ harf, x2): 72.2 / 74.3 / 72.8** (23 sayfa iyi, 7 kötü, en kötü −4.7).
-- En iyi model `ocr-train/out/pages4/rus.traineddata`. Karar (Faruk, 2026-11-29, CLAUDE.md): depo herkese açıkken bu model APK'ya ve depoya KONMAZ; Faruk Ayarlar'daki "OCR modeli yükle" ile telefona kendisi kopyalar.
+- 5. tur (2026-11-29): 203 yeni sayfa eklendi → 305 sayfa, 212 eğitim / 93 ölçüm, 5002 gerçek satır ×2 + 10000 yazı tipi satırı. 93 ölçüm sayfasında F1: mevcut model 62.6 · pages4 66.4 · pages5 (10000 adım, az eğitilmiş) 65.5 · **pages5b (16000 adım): 67.4 / 69.9 / 68.2**. Eski 34 sayfada pages4 72.8 → pages5b **73.8** (72.7 / 75.6), yeni 59 sayfada 62.7 → 65.0.
+- En iyi model `ocr-train/out/pages5b/rus.traineddata`. Karar (Faruk, 2026-11-29, CLAUDE.md): depo herkese açıkken bu model APK'ya ve depoya KONMAZ; Faruk Ayarlar'daki "OCR modeli yükle" ile telefona kendisi kopyalar.
+
+## PaddleOCR (2026-11-29)
+
+- Modeller: `PP-OCRv5_mobile_det` + `eslav_PP-OCRv5_mobile_rec` (PaddleOCR, Apache 2.0), `scripts/paddle-export.py` ile ONNX (Paddle ile çıktı farkı < 1e-5). Eğitilmiş okuma modeli yalnız yerelde (`ocr-train/paddle/export/rec-puzyr.onnx`).
+- Telefondaki hız (işlemci, 4 iş parçacığı): yazı bulma 928×2048 → 572 ms; 20 satır okuma 585 ms.
+- Kotlin boru hattı, 93 ölçüm sayfası, F1 (hazır / eğitilmiş): ham 74.4 / 84.0 (Python: 74.9 / 84.4) · + temizle 75.4 / 84.0 · + düzelt 75.6 / 83.2 · baloncuk + temizle 78.5 / 87.8 · baloncuk + temizle + düzelt 78.8 / 87.0 · **baloncuk + temizle + sözlük elemesi 78.9 / 88.4** (telefondaki yol).
+- Yayın kontrolü: `PaddleSamplesTest`, hazır modelle ölçüm sayfaları, `ocr-samples/baseline-paddle.tsv`.

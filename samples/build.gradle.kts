@@ -10,10 +10,14 @@ if (project.hasProperty("trainbuild")) layout.buildDirectory.set(file("build-tra
 sourceSets.main {
     kotlin.srcDir("../app/src/main/java")
     kotlin.include("app/puzyr/ocr/TextCleaner.kt", "app/puzyr/ocr/PageText.kt", "app/puzyr/dict/Dictionary.kt", "stubs/**", "app/puzyr/train/**")
+    // PaddleOCR boru hattı (Android'e bağlı olmayan dosyalar)
+    kotlin.include("app/puzyr/ocr/paddle/Img.kt", "app/puzyr/ocr/paddle/DetPost.kt", "app/puzyr/ocr/paddle/Rec.kt",
+        "app/puzyr/ocr/paddle/PaddlePipeline.kt", "app/puzyr/ocr/paddle/PaddlePage.kt")
 }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
     // Telefondakiyle aynı Tesseract (LSTM) + webp okuyucu
     testImplementation("net.sourceforge.tess4j:tess4j:5.13.0")
     testImplementation("com.twelvemonkeys.imageio:imageio-webp:3.12.0")
@@ -31,6 +35,9 @@ tasks.test {
     // Başka bir model klasörüyle ölçüm (ör. eğitilmiş model): -Ptessdata=ocr-train/out
     systemProperty("puzyr.tessdata", (project.findProperty("tessdata") ?: "").toString())
     systemProperty("puzyr.split", (project.findProperty("split") ?: "").toString())
+    // PaddleOCR ölçümü: -Pengine=paddle [-PrecModel=<okuma modeli .onnx>]
+    systemProperty("puzyr.engine", (project.findProperty("engine") ?: "").toString())
+    systemProperty("puzyr.recmodel", (project.findProperty("recModel") ?: "").toString())
     // Gerçek sayfalardan eğitim satırları (RealLinesTest): -Preallines=ocr-train/data/pages
     systemProperty("puzyr.reallines", (project.findProperty("reallines") ?: "").toString())
     maxHeapSize = "3g"

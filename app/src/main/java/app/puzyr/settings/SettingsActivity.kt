@@ -226,12 +226,18 @@ private fun SettingsScreen(onBack: () -> Unit) {
             }
         }
 
-        var pageCount by remember { mutableStateOf(app.puzyr.capture.pagesStore(ctx).count()) }
+        var pageCount by remember { mutableStateOf(0) }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            pageCount = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.puzyr.capture.pagesStore(ctx).count() }
+        }
         var askDeletePages by remember { mutableStateOf(false) }
         SettingCard(S("Kayıtlı sayfalar"), S("Çevrilen sayfalar telefonda saklanır; son açılışından 10 gün sonra kendiliğinden silinir.")) {
             Text(S("%d sayfa kayıtlı.").format(pageCount), style = t.bodyMedium, color = Axon.Halo)
             if (pageCount > 0) GhostButton(S(if (askDeletePages) "Silmek için bir daha dokun" else "Hepsini sil"), onClick = {
-                if (askDeletePages) { app.puzyr.capture.pagesStore(ctx).deleteAll(); pageCount = 0 }
+                if (askDeletePages) {
+                    app.puzyr.capture.pageWriter.launch { app.puzyr.capture.pagesStore(ctx).deleteAll() }
+                    pageCount = 0
+                }
                 askDeletePages = !askDeletePages
             })
         }

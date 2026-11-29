@@ -27,13 +27,22 @@ import app.puzyr.translate.Translator
 import app.puzyr.ui.S
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 fun pagesStore(ctx: Context) = Pages(File(ctx.filesDir, "pages"))
+
+/**
+ * Sayfa dosyalarına yazma ve silme: ana iş parçacığı dışında, tek sırada (silme, önceki kayıttan sonra çalışır).
+ * Ekran kapansa da bekleyen kayıt tamamlanır.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+val pageWriter = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
 /** Tüm sayfa akışının durumu: seçim → onay → çevrilmiş sayfa; sayfa hafızası. */
 class PageSession(private val ctx: Context, private val shot: Bitmap, private val scope: CoroutineScope) {
@@ -151,7 +160,7 @@ class PageSession(private val ctx: Context, private val shot: Bitmap, private va
 
     fun delete() {
         job?.cancel()
-        pageId?.let { pages.delete(it) }
+        pageId?.let { id -> pageWriter.launch { runCatching { pages.delete(id) } } }
         pageId = null; byLang.clear(); regions = emptyList(); texts = emptyList()
         status = null; error = null; panelOpen = false; selection = Selection(); phase = Phase.IDLE
     }
@@ -196,10 +205,7 @@ class PageSession(private val ctx: Context, private val shot: Bitmap, private va
         job?.cancel(); status = null; error = null
         val saved = byLang[l]?.takeIf { it.size == regions.size }
         texts = saved ?: blank()
-        val missingAi = saved != null && Notes.sources(ctx).isNotEmpty() &&
-            regions.any { Notes.worthAsking(it.ru) } &&
-            regions.indices.any { regions[it].ru.isNotBlank() && saved[it].ai == null }
-        if (saved == null || missingAi) translate(force = false)
+        if (PageTranslator.needsRun(regions, saved, Notes.sources(ctx).isNotEmpty())) translate(force = false)
     }
 
     private fun translate(force: Boolean) {
@@ -211,8 +217,9 @@ class PageSession(private val ctx: Context, private val shot: Bitmap, private va
             try {
                 withContext(Dispatchers.IO) { runCatching { Dictionary.load(ctx) } }
                 val jpeg = if (imageSaved) null else withContext(Dispatchers.Default) { runCatching { Notes.jpeg(shot) }.getOrNull() }
+                val lineCache = withContext(Dispatchers.IO) { cache }
                 PageTranslator.run(
-                    regions, l, deps(force), force,
+                    regions, l, deps(force, lineCache), force,
                     onError = { error = S("Yapay zeka çevirisi alınamadı: %s").format(it.message) },
                 ) { rs, ts ->
                     if (l != lang || rs.size != regions.size) return@run
@@ -240,16 +247,13 @@ class PageSession(private val ctx: Context, private val shot: Bitmap, private va
     private fun persist(jpeg: ByteArray?) {
         val id = pageId ?: return
         if (texts.none { PageTranslator.shown(it) != null }) return
-        runCatching {
-            pages.save(
-                SavedPage(id, System.currentTimeMillis(), hash, shot.width, shot.height, regions, byLang.toMap()),
-                if (imageSaved) null else jpeg,
-            )
-            imageSaved = true
-        }
+        val page = SavedPage(id, System.currentTimeMillis(), hash, shot.width, shot.height, regions, byLang.toMap())
+        val image = if (imageSaved) null else jpeg
+        imageSaved = true
+        pageWriter.launch { runCatching { pages.save(page, image) } }
     }
 
-    private fun deps(force: Boolean) = PageDeps(
+    private fun deps(force: Boolean, lineCache: AiCache) = PageDeps(
         read = { r ->
             val img = crop(r)
             val o = Ocr.read(ctx, img, fullScreen = false)
@@ -267,7 +271,7 @@ class PageSession(private val ctx: Context, private val shot: Bitmap, private va
             val img = if (Notes.sendImage(ctx)) withContext(Dispatchers.Default) { runCatching { Notes.jpeg(shot) }.getOrNull() } else null
             Notes.askBalloons(ctx, lines, l, img) { status = S("%s uyarlıyor…").format(it) }
         },
-        cache = cache,
+        cache = lineCache,
     )
 
     private fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_LONG).show()

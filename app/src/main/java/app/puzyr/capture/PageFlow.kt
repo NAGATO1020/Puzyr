@@ -5,6 +5,8 @@ import app.puzyr.ai.Notes
 import app.puzyr.ocr.Region
 import app.puzyr.store.RegionText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Tüm sayfa akışının aşamaları. */
 enum class Phase { IDLE, CHOOSE, SELECTING, CONFIRM, TRANSLATED }
@@ -38,8 +40,10 @@ object PageTranslator {
         }
         val todo = rs.indices.filter { rs[it].ru.isNotBlank() }
         val lines = todo.map { rs[it].ru }
-        if (!force) for (i in todo) deps.cache.get(rs[i].ru, lang)?.let {
-            texts[i] = RegionText(null, it.tr, it.source, it.fixed)
+        // önbellek dosyası ana iş parçacığı dışında okunur/yazılır
+        val hits = if (force) emptyList() else withContext(Dispatchers.IO) { todo.map { deps.cache.get(rs[it].ru, lang) } }
+        hits.forEachIndexed { k, h ->
+            if (h != null) texts[todo[k]] = RegionText(null, h.tr, h.source, h.fixed)
         }
         emit()
         for (i in todo) {
@@ -49,7 +53,7 @@ object PageTranslator {
 
         val ai = deps.ai ?: return
         if (lines.none { Notes.worthAsking(it) }) return
-        if (!force && deps.cache.all(lines, lang) != null) return
+        if (!force && withContext(Dispatchers.IO) { deps.cache.all(lines, lang) } != null) return
         val b = try {
             ai(lines, lang)
         } catch (e: CancellationException) {
@@ -57,7 +61,7 @@ object PageTranslator {
         } catch (e: Exception) {
             onError(e); return
         }
-        attempt { deps.cache.put(lines, lang, b) }
+        attempt { withContext(Dispatchers.IO) { deps.cache.put(lines, lang, b) } }
         todo.forEachIndexed { k, i ->
             val tr = b.tr.getOrNull(k) ?: return@forEachIndexed
             texts[i] = texts[i].copy(ai = tr, source = b.source, fixed = b.fixed.getOrNull(k))
@@ -67,6 +71,19 @@ object PageTranslator {
 
     /** Sayfaya yazılacak metin; null → alan boyanmaz, asıl yazı görünür kalır. */
     fun shown(t: RegionText): String? = t.ai ?: t.machine
+
+    /** Ayrıntı penceresinde en üstte gösterilecek sayfa çevirisi (yapay zeka): çeviri ve kaynağı. */
+    fun pageTranslation(t: RegionText?): Pair<String, String?>? = t?.ai?.let { it to t.source }
+
+    /** Kayıtlı [saved] metinler eksikse (ya da hiç yoksa) yeniden çevirmek gerekir. */
+    fun needsRun(regions: List<Region>, saved: List<RegionText>?, aiAvailable: Boolean): Boolean {
+        if (saved == null || saved.size != regions.size) return true
+        val askAi = aiAvailable && regions.any { Notes.worthAsking(it.ru) }
+        return regions.indices.any { i ->
+            val t = saved[i]
+            regions[i].ru.isNotBlank() && t.ai == null && (askAi || t.machine == null)
+        }
+    }
 
     private suspend fun <T> attempt(block: suspend () -> T): T? = try {
         block()

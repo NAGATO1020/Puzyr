@@ -430,6 +430,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                                         }
                                     },
                                     speak = speak,
+                                    page = detail?.let { id -> PageTranslator.pageTranslation(page.texts.getOrNull(page.regions.indexOfFirst { it.id == id })) },
                                 )
                             }
                         }
@@ -465,6 +466,7 @@ private fun ResultPanel(
     onUseFix: (String) -> Unit,
     onCollect: (String) -> Unit,
     speak: (String) -> Unit,
+    page: Pair<String, String?>? = null, // sayfaya yazılan yapay zeka çevirisi ve kaynağı
 ) {
     val ctx = LocalContext.current
     var edited by remember(r.ru) { mutableStateOf(r.ru) }
@@ -498,6 +500,12 @@ private fun ResultPanel(
         }
     }
     Spacer(Modifier.height(4.dp))
+    // çevrilmiş sayfadan açıldıysa: sayfadaki yazının tamamı (sayfada "…" ile kesilmiş olabilir), altında makine çevirisi
+    page?.let { (text, source) ->
+        Text(text, style = t.bodyLarge, color = Axon.Encre, modifier = Modifier.fillMaxWidth().copyOnLongPress(S("Çeviri"), text))
+        source?.let { Text(S("Uyarlanmış çeviri · %s").format(it), style = t.labelMedium, color = Axon.Halo) }
+        Spacer(Modifier.height(10.dp))
+    }
     Text(
         r.translation ?: r.error ?: "", style = t.bodyLarge,
         color = if (r.translation != null) Axon.Encre else Axon.Cendre,

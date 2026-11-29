@@ -4,8 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,6 +50,16 @@ import kotlin.math.roundToInt
 fun numberedRegions(sel: Selection, auto: Boolean, mode: TextFinder.OrderMode): List<Region> =
     Regions.order(sel.regions, if (auto) mode else TextFinder.OrderMode.MANUAL, sel.manual)
 
+/** Parmak kaldırılınca verilen karar: sürükleme (yeni alan), uzun basma (sil) ya da dokunma (numara). */
+enum class Gesture { TAP, LONG_PRESS, DRAG }
+
+/** [moved]: dokunulan noktadan en uzak mesafe. Bekleyip sonra sürüklemek de sürüklemedir. */
+fun gestureOf(moved: Float, heldMs: Long, slop: Float, longMs: Long): Gesture = when {
+    moved > slop -> Gesture.DRAG
+    heldMs >= longMs -> Gesture.LONG_PRESS
+    else -> Gesture.TAP
+}
+
 /**
  * Donmuş sayfanın üstünde alan seçimi. Sürükle: yeni alan (kutu ya da serbest şekil). Uzun bas: sil.
  * Dokun: numara ver / geri al (elle numaralamada).
@@ -69,36 +80,39 @@ fun PageSelectLayer(
 
     Box(Modifier.fillMaxSize().onSizeChanged { view = it }) {
         Canvas(
-            Modifier.fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = { o ->
-                            if (view.width == 0 || !manualTap) return@detectTapGestures
-                            val p = img(o)
-                            Regions.hit(current.regions, p.x, p.y)?.let { change(current.toggle(it.id)) }
-                        },
-                        onLongPress = { o ->
-                            if (view.width == 0) return@detectTapGestures
-                            val p = img(o)
-                            Regions.hit(current.regions, p.x, p.y)?.let { change(current.remove(it.id)) }
-                        },
-                    )
-                }
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragStart = { stroke = listOf(it) },
-                        onDrag = { c, _ -> c.consume(); stroke = stroke + c.position },
-                        onDragCancel = { stroke = emptyList() },
-                        onDragEnd = {
-                            val s = stroke; stroke = emptyList()
-                            if (s.size < 2 || view.width == 0) return@detectDragGestures
+            // Tek algılayıcı: karar parmak kalkınca verilir, bekleyip sürüklemek alttaki alanı silmez
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    var points = listOf(down.position)
+                    var far = 0f
+                    var upAt = down.uptimeMillis
+                    var lifted = false
+                    while (!lifted) {
+                        val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        upAt = c.uptimeMillis
+                        far = maxOf(far, (c.position - down.position).getDistance())
+                        points = points + c.position
+                        if (far > viewConfiguration.touchSlop) { c.consume(); stroke = points }
+                        lifted = !c.pressed
+                    }
+                    stroke = emptyList()
+                    if (!lifted || view.width == 0) return@awaitEachGesture
+                    val p = img(down.position)
+                    val under = Regions.hit(current.regions, p.x, p.y)
+                    val gesture = gestureOf(far, upAt - down.uptimeMillis, viewConfiguration.touchSlop, viewConfiguration.longPressTimeoutMillis)
+                    when (gesture) {
+                        Gesture.TAP -> if (manualTap && under != null) change(current.toggle(under.id))
+                        Gesture.LONG_PRESS -> if (under != null) change(current.remove(under.id))
+                        Gesture.DRAG -> {
                             val id = current.nextId()
-                            val r = if (kind == RegionKind.BOX) Regions.box(id, img(s.first()), img(s.last()), shotW, shotH)
-                            else Regions.free(id, s.map { img(it) }, shotW, shotH)
+                            val r = if (kind == RegionKind.BOX) Regions.box(id, p, img(points.last()), shotW, shotH)
+                            else Regions.free(id, points.map { img(it) }, shotW, shotH)
                             if (r != null) change(current.add(r))
-                        },
-                    )
-                },
+                        }
+                    }
+                }
+            },
         ) {
             val sx = size.width / shotW; val sy = size.height / shotH
             for (r in current.regions) {

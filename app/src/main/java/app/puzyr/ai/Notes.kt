@@ -1,6 +1,8 @@
 package app.puzyr.ai
 
 import android.content.Context
+import app.puzyr.dict.Dictionary
+import app.puzyr.ocr.PageText
 import app.puzyr.ocr.TextCleaner
 import app.puzyr.translate.Translator
 
@@ -13,7 +15,15 @@ import app.puzyr.translate.Translator
  * Cevap kalıba uymazsa (format yok, Rusça yazmış…) kabul edilmez, sıradaki kaynak denenir.
  */
 object Notes {
-    data class Result(val natural: String?, val notes: List<String>, val source: String)
+    /** [fixed]: yapay zekanın OCR harf hatalarını düzelttiği Rusça (sözlük kontrolünden geçtiyse), yoksa null. */
+    data class Result(val natural: String?, val notes: List<String>, val source: String, val fixed: String? = null)
+
+    /** Tüm ekran cevabı: baloncuk çevirileri, (varsa) düzeltilmiş Rusçalar, kaynak. */
+    data class Balloons(val tr: List<String>, val fixed: List<String?>, val source: String)
+
+    /** Sözlük kontrollü düzeltme (sözlük yüklü değilse düzeltme kabul edilmez). */
+    private fun guard(orig: String, fixed: String?): String? =
+        if (!Dictionary.ready) null else PageText.acceptFix(orig, fixed) { Dictionary.lookup(it).isNotEmpty() }
 
     private val langName = mapOf("tr" to "Turkish", "en" to "English", "fr" to "French")
 
@@ -27,9 +37,12 @@ object Notes {
             "3. Russian idioms become an equivalent idiom of the target language, or plain words with the same meaning.\n" +
             "4. Names of people and places stay as they are; do not translate them.\n" +
             "5. A sound effect becomes the sound effect a reader of the target language would expect.\n" +
-            "6. Never write in Russian, except when quoting the Russian words inside a note.\n" +
+            "6. Never write in Russian, except in the corrected Russian text and when quoting Russian words inside a note.\n" +
             "7. Never invent idioms or meanings. If a line is plain, give no note.\n" +
-            "8. Follow the answer format exactly. Write nothing before or after it."
+            "8. Follow the answer format exactly. Write nothing before or after it.\n" +
+            "9. The Russian text was read from a comic by OCR and may contain letter mistakes " +
+            "(Ш/Щ, И/Й, Н/П, Ь/Ъ/Б, З/Э, two words glued together). Fix only such letter mistakes, " +
+            "using the meaning of the sentence. Never rephrase, never add or remove words."
 
     /** Tek kelimelik baloncuk (isim, ünlem…) için yapay zekaya gerek yok: sözlük ve çeviri yeter. */
     fun worthAsking(ru: String) = TextCleaner.words(ru).size >= 2
@@ -38,13 +51,15 @@ object Notes {
         val l = langName[out] ?: "English"
         return buildString {
             append("Example\n")
-            append("Russian: «Ни пуха ни пера!»\n")
+            append("Russian: «Ни пуха нп пера!»\n")
+            append("RUSSIAN: Ни пуха ни пера!\n")
             append("TRANSLATION: Break a leg!\n")
             append("NOTE: «ни пуха ни пера» = literally \"neither down nor feather\" → \"good luck\" (old hunters' saying)\n\n")
             append("Now translate this line\n")
             append("Russian: «").append(ru).append("»\n")
             if (!machine.isNullOrBlank()) append("Rough machine translation (may be wrong): «").append(machine).append("»\n")
             append("Answer in ").append(l).append(", in exactly this format:\n")
+            append("RUSSIAN: <the same Russian line with only the OCR letter mistakes fixed; if nothing is wrong, copy it unchanged>\n")
             append("TRANSLATION: <one natural line in $l, same tone; slang stays slang>\n")
             append("NOTE: <only for an idiom, slang, proverb, cultural reference, wordplay, swear word or sound effect: ")
             append("«Russian words» = literally \"…\" → real meaning>\n")
@@ -56,13 +71,13 @@ object Notes {
         val l = langName[out] ?: "English"
         return buildString {
             append("Example\n")
-            append("1: «Да ладно!»\n2: «Ну ты даёшь…»\n")
-            append("1: No way!\n2: You're something else…\n\n")
+            append("1: «Да ладно!»\n2: «Ну ты даёшъ…»\n")
+            append("1: Да ладно! => No way!\n2: Ну ты даёшь… => You're something else…\n\n")
             append("Now these speech balloons from one comic page, in reading order. They are one conversation: ")
             append("use the context to choose the right meaning.\n")
             lines.forEachIndexed { i, s -> append(i + 1).append(": «").append(s).append("»\n") }
             append("\nAnswer in ").append(l).append(". One line per balloon, in exactly this format:\n")
-            lines.indices.forEach { append(it + 1).append(": <natural $l translation>\n") }
+            lines.indices.forEach { append(it + 1).append(": <Russian with only OCR letter mistakes fixed> => <natural $l translation>\n") }
         }
     }
 
@@ -75,16 +90,18 @@ object Notes {
 
     fun parse(text: String, source: String): Result {
         var natural: String? = null
+        var fixed: String? = null
         val notes = mutableListOf<String>()
         for (raw in text.lines()) {
             val line = raw.trim().trimStart('*', '-', '•', ' ').trim()
             when {
+                line.startsWith("RUSSIAN:", true) -> fixed = line.substringAfter(':').trim().trim('«', '»', '"').ifBlank { null }
                 line.startsWith("TRANSLATION:", true) -> natural = line.substringAfter(':').trim().trim('«', '»', '"').ifBlank { null }
                 line.startsWith("NOTE:", true) -> line.substringAfter(':').trim().let { if (it.isNotBlank() && it != "-") notes += it }
                 natural != null && line.isNotBlank() && notes.isNotEmpty() -> notes[notes.size - 1] = notes.last() + " " + line
             }
         }
-        return Result(natural, notes.take(3), source)
+        return Result(natural, notes.take(3), source, fixed)
     }
 
     /** Kalıba uyuyor mu? Çeviri yoksa ya da Rusça yazılmışsa reddedilir; Rusça not satırları atılır. */
@@ -94,17 +111,27 @@ object Notes {
         return r.copy(notes = r.notes.filter { cyrRatio(it) < 0.5 }.take(2))
     }
 
-    fun parseBalloons(text: String, count: Int): List<String>? {
-        val m = mutableMapOf<Int, String>()
+    fun parseBalloons(text: String, count: Int): List<String>? = parseBalloonsFull(text, count)?.map { it.second }
+
+    /**
+     * "N: <düzeltilmiş Rusça> => <çeviri>" satırları. Model "=>" yazmadıysa satırın tamamı çeviri sayılır
+     * (düzeltme yok). Dönüş: (düzeltilmiş Rusça ya da null, çeviri) — her baloncuk için, sırayla.
+     */
+    fun parseBalloonsFull(text: String, count: Int): List<Pair<String?, String>>? {
+        val m = mutableMapOf<Int, Pair<String?, String>>()
+        fun clean(s: String) = s.trim().trim('*', ' ', '«', '»', '"').trim()
         for (raw in text.lines()) {
             val g = Regex("""^\s*\**(\d+)\**\s*[:.)\-]\s*(.+)$""").find(raw) ?: continue
             val i = g.groupValues[1].toInt()
-            val s = g.groupValues[2].trim().trim('*', ' ', '«', '»', '"').trim()
-            if (i in 1..count && s.isNotBlank() && i !in m) m[i] = s
+            val body = g.groupValues[2]
+            val k = body.indexOf("=>")
+            val pair = if (k >= 0) clean(body.substring(0, k)).ifBlank { null } to clean(body.substring(k + 2))
+            else null to clean(body)
+            if (i in 1..count && pair.second.isNotBlank() && i !in m) m[i] = pair
         }
         if (m.size < count) return null
         val list = (1..count).map { m.getValue(it) }
-        if (list.any { cyrRatio(it) > 0.3 }) return null
+        if (list.any { cyrRatio(it.second) > 0.3 }) return null
         return list
     }
 
@@ -169,7 +196,8 @@ object Notes {
         run(ctx, lang, 320, onTry,
             user = { out -> prompt(ru, machine?.takeIf { out == lang }, out) },
             accept = { text, out, lb ->
-                validate(parse(text, lb))?.let { r ->
+                validate(parse(text, lb))?.let { r0 ->
+                    val r = r0.copy(fixed = guard(ru, r0.fixed))
                     if (out == lang) r
                     else r.copy(
                         natural = r.natural?.let { Translator.fromEnglish(it, lang) },
@@ -179,13 +207,18 @@ object Notes {
             },
         )
 
-    /** Tüm ekran: bütün baloncuklar tek konuşma olarak, bağlama göre uyarlanmış çeviri. */
-    suspend fun askBalloons(ctx: Context, lines: List<String>, lang: String, onTry: (String) -> Unit = {}): Pair<List<String>, String> =
-        run(ctx, lang, (lines.size * 70 + 40).coerceAtMost(1200), onTry,
+    /** Tüm ekran: bütün baloncuklar tek konuşma olarak, bağlama göre uyarlanmış çeviri (+ OCR düzeltmesi). */
+    suspend fun askBalloons(ctx: Context, lines: List<String>, lang: String, onTry: (String) -> Unit = {}): Balloons =
+        run(ctx, lang, (lines.size * 110 + 40).coerceAtMost(1600), onTry,
             user = { out -> balloonPrompt(lines, out) },
             accept = { text, out, lb ->
-                parseBalloons(text, lines.size)?.let { list ->
-                    (if (out == lang) list else list.map { Translator.fromEnglish(it, lang) }) to lb
+                parseBalloonsFull(text, lines.size)?.let { list ->
+                    val tr = list.map { it.second }
+                    Balloons(
+                        if (out == lang) tr else tr.map { Translator.fromEnglish(it, lang) },
+                        list.mapIndexed { i, p -> guard(lines[i], p.first) },
+                        lb,
+                    )
                 }
             },
         )

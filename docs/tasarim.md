@@ -121,3 +121,9 @@ argo, kültürel, ses efekti) · kelime kartları · sesli okuma (telefonun Rus�
 - 3. tur, iki aşama (telefondaki TextFinder gibi: önce kelime yerleri → `PageText.group` ile baloncuklar → her biri PSM 6 + `cleanBlock` + `isRussian`): PSM 11 kelime 64.1 · PSM 11 satır 61.8 · PSM 3 kelime 63.0 (isabet 82.1 ama 3 boş sayfa) · PSM 12 kelime 64.8. Hiçbiri tek parça PSM 11'i (67.1) geçmedi; telefonda yer bulmayı ML Kit yaptığı için bu yol yalnızca testte (`Cfg.balloons`).
 - Gruplama/sıralama/Rusça testi `PageText`'e taşındı (`group`, `order`, `isRussian`); `TextFinder.merge` bunu kullanıyor.
 - Sonraki: yapay zeka OCR hatasını düzeltsin (sözlük korumalı), sonra Gemma 3n'e baloncuk resmi de gösterilsin (LiteRT-LM resim desteği ve hız önce kontrol), 1.0'da çizgi roman yazı tipleriyle Tesseract eğitimi.
+
+### 0.9.1 — Yapay zeka OCR harf hatalarını düzeltir
+- Kural 9: metin çizgi romandan OCR ile okundu, harf hataları olabilir (Ш/Щ, И/Й, Н/П, Ь/Ъ/Б, З/Э, yapışık kelimeler); sadece bunları düzelt, yeniden yazma. Tek cümle cevabı `RUSSIAN:` satırıyla başlar; tüm ekranda her baloncuk `N: <düzeltilmiş Rusça> => <çeviri>` (model "=>" yazmazsa düzeltme yok sayılır, çeviri yine alınır).
+- Koruma `PageText.acceptFix` (uydurmaya karşı): kelime sayısı en çok 2 değişir; okunan ve sözlükte olan kelimelerin %80'i kalmalı; yeni her kelime sözlükte olmalı ve okunan bir kelimeye (ya da yan yana iki parçaya) en çok uzunluğun 1/3'ü kadar harf farkıyla yakın olmalı. Geçmezse düzeltme gösterilmez.
+- Ekranda: tek cümlede "Yapay zeka okumayı düzeltti" + "Düzeltilmiş metni kullan" (yeniden okur, OCR eğitim örneği olarak KAYDEDİLMEZ: insan doğrulamadı). Baloncuk listesinde düzeltilmiş Rusça + "Okunan: … · yapay zeka düzeltti"; dokununca ayrıntı düzeltilmiş metinle açılır.
+- Ölçülmedi: bulut anahtarı sadece telefonda; telefonda denenecek.

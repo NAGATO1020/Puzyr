@@ -311,11 +311,12 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
 
     // Tüm ekran: sıra belli olunca bütün baloncuklar yapay zekayla, tek konuşma olarak uyarlanır
     var aiTr by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var aiFix by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var aiState by remember { mutableStateOf<String?>(null) }
     var aiRunning by remember { mutableStateOf(false) }
     val orderKey = ordered.map { it.no to it.ru }
     LaunchedEffect(orderKey, numbering, lang) {
-        aiTr = emptyMap(); aiState = null; aiRunning = false
+        aiTr = emptyMap(); aiFix = emptyMap(); aiState = null; aiRunning = false
         if (numbering || ordered.isEmpty()) return@LaunchedEffect
         if (ordered.none { app.puzyr.ai.Notes.worthAsking(it.ru) }) return@LaunchedEffect
         if (app.puzyr.ai.Notes.sources(ctx).isEmpty()) return@LaunchedEffect
@@ -330,8 +331,9 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
         }
         aiRunning = false
         if (hit != null) {
-            aiTr = todo.zip(hit.first).associate { (b, s) -> b.no to s }
-            aiState = S("Uyarlanmış çeviri · %s").format(hit.second)
+            aiTr = todo.zip(hit.tr).associate { (b, s) -> b.no to s }
+            aiFix = todo.zip(hit.fixed).mapNotNull { (b, f) -> f?.let { b.no to it } }.toMap()
+            aiState = S("Uyarlanmış çeviri · %s").format(hit.source)
         }
     }
 
@@ -489,8 +491,9 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                                 )
                                 Spacer(Modifier.height(12.dp))
                                 if (!numbering) BalloonList(
-                                    ordered, balloonTr, aiTr, aiState, aiRunning,
-                                    onOpen = { openBalloon(it) },
+                                    ordered, balloonTr, aiTr, aiFix, aiState, aiRunning,
+                                    // yapay zeka okumayı düzelttiyse ayrıntı düzeltilmiş metinle açılır
+                                    onOpen = { b -> openBalloon(aiFix[b.no]?.let { b.copy(ru = it) } ?: b) },
                                     onCollectAll = {
                                         ordered.forEach { b -> parts = Collector.add(ctx, b.ru, Bitmap.createBitmap(shot, b.rect.left, b.rect.top, b.rect.width(), b.rect.height())) }
                                         Toast.makeText(ctx, S("%d baloncuk biriktirildi").format(ordered.size), Toast.LENGTH_SHORT).show()
@@ -520,6 +523,8 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                                         process(s.first, s.second, text)
                                     }
                                 },
+                                // yapay zekanın düzeltmesi: eğitim örneği DEĞİL (insan doğrulamadı), sadece yeniden oku
+                                onUseFix = { text -> selection?.let { s -> process(s.first, s.second, text) } },
                                 onCollect = { text ->
                                     if (text.isNotBlank()) {
                                         parts = Collector.add(ctx, text, selection?.first)
@@ -558,6 +563,7 @@ private fun ResultPanel(
     lang: String,
     onLang: (String) -> Unit,
     onRetranslate: (String) -> Unit,
+    onUseFix: (String) -> Unit,
     onCollect: (String) -> Unit,
     speak: (String) -> Unit,
 ) {
@@ -603,7 +609,7 @@ private fun ResultPanel(
     // tek kelime (isim, ünlem…): yapay zekaya gerek yok, anlamı Kelimeler'de
     if (app.puzyr.ai.Notes.worthAsking(r.ru)) {
         Spacer(Modifier.height(14.dp))
-        AiNotes(r.ru, r.translation, lang)
+        AiNotes(r.ru, r.translation, lang, onUseFix)
     }
 
     // 2) Rusça (düzeltilebilir; uzun basınca seçip kopyalanır)
@@ -749,7 +755,7 @@ private fun Label(text: String, modifier: Modifier = Modifier) {
 }
 
 /** Aynı sayfa tekrar açılınca yapay zekaya yeniden sorulmasın (dil + baloncuklar → çeviriler, kaynak). */
-private val balloonAiCache = mutableMapOf<String, Pair<List<String>, String>>()
+private val balloonAiCache = mutableMapOf<String, app.puzyr.ai.Notes.Balloons>()
 
 /** Tüm ekranda bulunan baloncuklar: numara, Rusça, çeviri. Dokun → ayrıntı. */
 @Composable
@@ -757,6 +763,7 @@ private fun BalloonList(
     list: List<Balloon>,
     tr: Map<Int, String>,
     ai: Map<Int, String>,
+    fix: Map<Int, String>,
     aiState: String?,
     aiRunning: Boolean,
     onOpen: (Balloon) -> Unit,
@@ -786,7 +793,11 @@ private fun BalloonList(
                 // yapay zeka uyarladıysa makine çevirisi küçük, altta
                 if (ai[b.no] != null && tr[b.no] != null && tr[b.no] != ai[b.no])
                     Text(S("Makine: %s").format(tr[b.no]), style = t.bodySmall, color = Axon.Cendre)
-                Text(b.ru, style = t.bodySmall, color = Axon.Cendre, maxLines = 3)
+                val f = fix[b.no]
+                if (f != null) {
+                    Text(f, style = t.bodySmall, color = Axon.Encre, maxLines = 3)
+                    Text(S("Okunan: %s · yapay zeka düzeltti").format(b.ru), style = t.bodySmall, color = Axon.Cendre, maxLines = 3)
+                } else Text(b.ru, style = t.bodySmall, color = Axon.Cendre, maxLines = 3)
             }
         }
     }
@@ -848,7 +859,7 @@ private fun OrderBar(
 /** Notlar kutusu: önce geçmişe bakar (token harcamaz), yoksa düğmeyle ya da otomatik ister. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun AiNotes(ru: String, machine: String?, lang: String) {
+private fun AiNotes(ru: String, machine: String?, lang: String, onUseFix: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val t = MaterialTheme.typography
@@ -885,6 +896,14 @@ private fun AiNotes(ru: String, machine: String?, lang: String) {
     val r = result
     when {
         r != null -> {
+            // yapay zeka OCR harf hatası buldu (sözlük kontrolünden geçti): göster, istenirse onunla yeniden oku
+            r.fixed?.let { f ->
+                Text(S("Yapay zeka okumayı düzeltti"), style = t.bodySmall, color = Axon.Cendre)
+                Text(f, style = t.bodyLarge, color = Axon.Halo)
+                Spacer(Modifier.height(4.dp))
+                GhostButton(S("Düzeltilmiş metni kullan"), onClick = { onUseFix(f) })
+                Spacer(Modifier.height(8.dp))
+            }
             r.natural?.let {
                 Text(S("Doğal çeviri"), style = t.bodySmall, color = Axon.Cendre)
                 Text(it, style = t.bodyLarge, color = Axon.Encre,

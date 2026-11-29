@@ -153,6 +153,8 @@ private val EN: Map<String, String> = mapOf(
     "Hesaplanıyor…" to "Calculating…",
     "Makine: %s" to "Machine: %s", "%s uyarlıyor…" to "%s is adapting…",
     "Yapay zeka çevirisi alınamadı: %s" to "AI translation failed: %s", "Uyarlanmış çeviri · %s" to "Adapted translation · %s",
+    "Okunan: %s · yapay zeka düzeltti" to "Read: %s · fixed by AI", "Yapay zeka okumayı düzeltti" to "AI fixed the reading",
+    "Düzeltilmiş metni kullan" to "Use the fixed text",
     "sözlükte yok · muhtemelen isim" to "not in dictionary · probably a name",
     "Telefondaki model" to "On-device model",
     // 0.8.3: sade ayarlar, geçmişi temizleme
@@ -308,6 +310,8 @@ private val FR: Map<String, String> = mapOf(
     "Hesaplanıyor…" to "Calcul…",
     "Makine: %s" to "Machine : %s", "%s uyarlıyor…" to "%s adapte…",
     "Yapay zeka çevirisi alınamadı: %s" to "Traduction IA impossible : %s", "Uyarlanmış çeviri · %s" to "Traduction adaptée · %s",
+    "Okunan: %s · yapay zeka düzeltti" to "Lu : %s · corrigé par l'IA", "Yapay zeka okumayı düzeltti" to "L'IA a corrigé la lecture",
+    "Düzeltilmiş metni kullan" to "Utiliser le texte corrigé",
     "sözlükte yok · muhtemelen isim" to "absent du dictionnaire · sans doute un nom",
     "Telefondaki model" to "Modèle local",
     // 0.8.3: sade ayarlar, geçmişi temizleme

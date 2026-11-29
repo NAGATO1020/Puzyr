@@ -147,6 +147,50 @@ object PageText {
         return found.singleOrNull() ?: w
     }
 
+    /** İki kelime arasındaki harf farkı (ekleme/silme/değiştirme sayısı). */
+    fun editDistance(a: String, b: String): Int {
+        var prev = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val cur = IntArray(b.length + 1); cur[0] = i
+            for (j in 1..b.length) {
+                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+            }
+            prev = cur
+        }
+        return prev[b.length]
+    }
+
+    private fun norm(w: String) = w.lowercase().replace('ё', 'е')
+    private fun cyrWords(s: String) = Regex("[А-Яа-яЁё]+").findAll(s).map { it.value }.toList()
+
+    /**
+     * Yapay zekanın "OCR hatasını düzelttim" dediği Rusçayı kabul etmeden önce kontrol (uydurmasın diye):
+     * - kelime sayısı en fazla 2 değişebilir; OCR'nin okuduğu sözlükteki kelimelerin en az %80'i yerinde kalmalı;
+     * - yeni/değişen her kelime sözlükte olmalı ve okunan bir kelimeye (ya da yan yana iki parçanın birleşimine)
+     *   harf olarak yakın olmalı: en fazla uzunluğun üçte biri kadar fark (en az 1).
+     * Dönüş: kabul edilen düzeltme; değişiklik yoksa ya da şüpheliyse null.
+     */
+    fun acceptFix(orig: String, fixed: String?, known: (String) -> Boolean): String? {
+        val f = fixed?.trim()?.trim('«', '»', '"')?.trim() ?: return null
+        if (f.isBlank()) return null
+        val ow = cyrWords(orig); val fw = cyrWords(f)
+        if (fw.isEmpty() || ow.map(::norm) == fw.map(::norm)) return null
+        if (kotlin.math.abs(fw.size - ow.size) > 2) return null
+        val fset = fw.map(::norm).toSet()
+        val knownOrig = ow.filter { it.length >= 2 && known(it) }
+        if (knownOrig.isNotEmpty() && knownOrig.count { norm(it) in fset } * 5 < knownOrig.size * 4) return null
+        val oset = ow.map(::norm).toSet()
+        val pieces = ow.map(::norm) + ow.zipWithNext { a, b -> norm(a) + norm(b) }
+        for (w in fw) {
+            val n = norm(w)
+            if (n in oset) continue
+            if (!known(w)) return null
+            val limit = maxOf(1, n.length / 3)
+            if (pieces.none { editDistance(n, it) <= limit }) return null
+        }
+        return f
+    }
+
     /** Metindeki her Kiril kelimeye [correctWord] uygular, gerisine dokunmaz. */
     fun correct(text: String, known: (String) -> Boolean): String =
         Regex("[А-Яа-яЁё]+").replace(text) { correctWord(it.value, known) }

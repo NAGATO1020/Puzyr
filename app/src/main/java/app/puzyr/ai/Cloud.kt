@@ -44,7 +44,7 @@ object Cloud {
      * Yeni Gemini modelleri (3.x, gemini-flash-latest) varsayılan olarak düşünür; düşünme tamamen kapatılamıyor ve
      * düşünme kelimeleri maxOutputTokens'tan düşüyor. Eskiden thinkingBudget: 0 gönderiliyordu: yeni modeller bunu
      * tanımıyor, düşünme 320 kelimelik hakkı yiyince cevap boş/yarım geliyor, uygulama Gemma'ya geçiyordu.
-     * Şimdi: düşünme seviyesi "low" (en hızlı, bütün Flash modellerinde var) + düşünme için ayrıca pay.
+     * Şimdi: düşünme seviyesi "minimal" (Google: neredeyse kapalı, en hızlı; tanımayan modelde "low") + düşünme için ayrıca pay.
      * Model düşünme seviyesini tanımıyorsa (eski 2.5) ayarsız bir kez daha denenir.
      */
     /**
@@ -53,20 +53,27 @@ object Cloud {
      */
     private fun gemini(key: String, model: String, system: String, user: String, maxTokens: Int, image: ByteArray?): String {
         val models = if (model == GEMINI_FALLBACK) listOf(model) else listOf(model, GEMINI_FALLBACK)
-        var last: IllegalStateException? = null
+        var last = ""
         for ((i, m) in models.withIndex()) {
-            repeat(if (i == 0) 2 else 1) { n ->
+            var tries = if (i == 0) 2 else 1
+            while (tries-- > 0) {
                 try {
                     return geminiOnce(key, m, system, user, maxTokens, image)
+                } catch (e: java.net.SocketTimeoutException) {
+                    // 25 sn'de cevap yok: aynı modeli tekrar bekleme, hemen hafif modele geç
+                    last = "zaman aşımı"; tries = 0
                 } catch (e: IllegalStateException) {
                     if (!busy(e.message.orEmpty())) throw e
-                    last = e
-                    if (i == 0 && n == 0) Thread.sleep(1500)
+                    last = e.message.orEmpty().take(60)
+                    if (tries > 0) Thread.sleep(1500)
                 }
             }
         }
-        error("Gemini şu an meşgul, yedek model de olmadı (${last?.message.orEmpty().take(60)})")
+        error("Gemini şu an yavaş/meşgul, yedek model de olmadı ($last)")
     }
+
+    /** Gemini cevabı için beklenen en uzun süre (ms). Aşılırsa yedek modele geçilir. */
+    private const val GEMINI_READ_TIMEOUT = 25_000
 
     private fun busy(m: String) = listOf("HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504").any { m.startsWith(it) }
 
@@ -74,9 +81,12 @@ object Cloud {
     private const val GEMINI_FALLBACK = "gemini-flash-lite-latest"
 
     private fun geminiOnce(key: String, model: String, system: String, user: String, maxTokens: Int, image: ByteArray?): String {
-        fun body(thinking: Boolean, withImage: Boolean): JSONObject {
-            val gen = JSONObject().put("temperature", 0.3).put("maxOutputTokens", maxTokens + THINK_ROOM)
-            if (thinking) gen.put("thinkingConfig", JSONObject().put("thinkingLevel", "low"))
+        // Google belgesi: yeni modeller temperature'ı yok sayıyor ve ileride 400 verecek; gönderilmiyor.
+        // Düşünme: "minimal" (neredeyse kapalı, en hızlı). Model tanımazsa "low", o da olmazsa ayarsız.
+        val levels = listOf("minimal", "low", null)
+        fun body(level: Int, withImage: Boolean): JSONObject {
+            val gen = JSONObject().put("maxOutputTokens", maxTokens + THINK_ROOM)
+            levels[level]?.let { gen.put("thinkingConfig", JSONObject().put("thinkingLevel", it)) }
             val parts = JSONArray()
             // resim önce, metin sonra (Google'ın önerdiği sıra)
             if (withImage && image != null) parts.put(JSONObject().put("inlineData",
@@ -89,18 +99,18 @@ object Cloud {
         }
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
         val headers = mapOf("x-goog-api-key" to key)
-        var thinking = true; var withImage = image != null
+        var level = 0; var withImage = image != null
         var r: JSONObject? = null
-        // 400 gelirse sebebe göre bir ayarı bırakıp tekrar dene: düşünme seviyesi (eski 2.5 modelleri), resim (resim almayan model)
-        repeat(3) {
+        // 400 gelirse sebebe göre bir ayarı bırakıp tekrar dene: düşünme seviyesi (tanımayan model), resim (resim almayan model)
+        repeat(4) {
             if (r != null) return@repeat
             try {
-                r = post(url, body(thinking, withImage), headers)
+                r = post(url, body(level, withImage), headers, GEMINI_READ_TIMEOUT)
             } catch (e: IllegalStateException) {
                 val m = e.message.orEmpty()
                 when {
                     !m.startsWith("HTTP 400") -> throw e
-                    thinking && m.contains("think", ignoreCase = true) -> thinking = false
+                    level < levels.lastIndex && m.contains("think", ignoreCase = true) -> level++
                     withImage && (m.contains("image", ignoreCase = true) || m.contains("inline", ignoreCase = true)) -> withImage = false
                     else -> throw e
                 }
@@ -132,10 +142,10 @@ object Cloud {
         return r.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content").trim()
     }
 
-    private fun post(url: String, body: JSONObject, headers: Map<String, String>): JSONObject {
+    private fun post(url: String, body: JSONObject, headers: Map<String, String>, readTimeout: Int = 45_000): JSONObject {
         val c = URL(url).openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.doOutput = true
-        c.connectTimeout = 15_000; c.readTimeout = 45_000
+        c.connectTimeout = 15_000; c.readTimeout = readTimeout
         c.setRequestProperty("Content-Type", "application/json")
         headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
         c.outputStream.use { it.write(body.toString().toByteArray()) }

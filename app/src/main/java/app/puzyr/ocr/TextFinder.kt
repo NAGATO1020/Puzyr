@@ -48,7 +48,7 @@ object TextFinder {
             if (o != null) out += c to o
         }
         return order(out.mapNotNull { (rect, o) ->
-            val ru = TextCleaner.clean(o.raw)
+            val ru = Ocr.cleanBlock(o.raw)
             if (isRussian(ru)) rect to (ru to o.confidence) else null
         })
     }
@@ -60,38 +60,12 @@ object TextFinder {
         val letters = words.sumOf { it.length }
         if (letters < 2) return false
         if (!Dictionary.ready) return letters >= 3
-        val known = words.count { Dictionary.lookup(it).isNotEmpty() }
-        // tek kelimelik efekt yazıları (БАХ!, ХА-ХА) sözlükte olmayabilir: uzun ve tekrarsızsa ele
-        return known * 2 >= words.size
+        return PageText.isRussian(ru) { Dictionary.lookup(it).isNotEmpty() }
     }
 
-    /** Satır kutularını baloncuklara birleştirir: dikey boşluk küçük ve yatayda örtüşüyorsa aynı grup. */
-    fun merge(lines: List<Rect>): List<Rect> {
-        val groups = lines.map { Rect(it) }.toMutableList()
-        var changed = true
-        while (changed) {
-            changed = false
-            loop@ for (i in groups.indices) for (j in i + 1 until groups.size) {
-                if (close(groups[i], groups[j])) {
-                    groups[i].union(groups[j])
-                    groups.removeAt(j)
-                    changed = true
-                    break@loop
-                }
-            }
-        }
-        return groups
-    }
-
-    private fun close(a: Rect, b: Rect): Boolean {
-        val lineH = min(a.height(), b.height()).coerceAtLeast(1).let { h -> min(h, 80) }
-        val vGap = max(0, max(a.top, b.top) - min(a.bottom, b.bottom))
-        val hOverlap = min(a.right, b.right) - max(a.left, b.left)
-        val hGap = max(0, -hOverlap)
-        val narrower = min(a.width(), b.width())
-        return (vGap <= lineH * 0.8 && hOverlap > narrower * 0.25) || // alt alta satırlar
-            (vGap == 0 && hGap <= lineH * 0.6)                          // aynı satırda bölünmüş kelimeler
-    }
+    /** Satır kutularını baloncuklara birleştirir (PageText.group: ekran görüntüsü testi de aynı kodu kullanır). */
+    fun merge(lines: List<Rect>): List<Rect> =
+        PageText.group(lines.map { PageText.Box(it.left, it.top, it.right, it.bottom) }).map { Rect(it.l, it.t, it.r, it.b) }
 
     /** Yukarıdan aşağı; dikeyde çoğunlukla örtüşenler soldan sağa. */
     private fun order(items: List<Pair<Rect, Pair<String, Int>>>): List<Balloon> {

@@ -6,7 +6,7 @@ plugins { id("org.jetbrains.kotlin.jvm") }
 // Uygulamanın kendi temizleme kodu (Android'e bağlı değil) aynen kullanılır
 sourceSets.main {
     kotlin.srcDir("../app/src/main/java")
-    kotlin.include("app/puzyr/ocr/TextCleaner.kt")
+    kotlin.include("app/puzyr/ocr/TextCleaner.kt", "app/puzyr/ocr/PageText.kt", "app/puzyr/dict/Dictionary.kt", "stubs/**")
 }
 
 dependencies {

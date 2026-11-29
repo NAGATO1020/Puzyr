@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import app.puzyr.dict.Dictionary
 import com.googlecode.tesseract.android.TessBaseAPI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -50,12 +51,23 @@ object Ocr {
         return t
     }
 
-    /** Bir baloncuk/alan için [fullScreen]=false (tek blok), tüm ekran için true (otomatik düzen). */
+    /**
+     * Tüm ekran okuma ayarları. Ekran görüntüsü testiyle seçildi (docs/tasarim.md, 0.9): dağınık yazı
+     * modu (PSM 11) + en az 2x büyütme; sonra [cleanFull]. Kenar kırpma denendi, kötüleştirdi (kapalı).
+     * samples/SamplesTest.APP bunlarla aynı tutulur.
+     */
+    const val FULL_PSM = TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT
+    const val FULL_TRIM = false
+    const val FULL_MIN_SCALE = 2f
+
+    /** Bir baloncuk/alan için [fullScreen]=false (tek blok), tüm ekran için true (dağınık yazı). */
     suspend fun read(ctx: Context, src: Bitmap, fullScreen: Boolean): OcrResult = withContext(Dispatchers.Default) {
         lock.withLock {
             val t = engine(ctx)
-            val img = prepare(src)
-            t.pageSegMode = if (fullScreen) TessBaseAPI.PageSegMode.PSM_AUTO else TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK
+            val base = if (fullScreen && FULL_TRIM) trim(src) else src
+            val img = prepare(base, if (fullScreen) FULL_MIN_SCALE else 1f)
+            if (base !== src && base !== img) base.recycle()
+            t.pageSegMode = if (fullScreen) FULL_PSM else TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK
             t.setImage(img)
             val text = t.utF8Text.orEmpty()
             val conf = t.meanConfidence()
@@ -65,14 +77,48 @@ object Ocr {
         }
     }
 
-    /** Gri ton + gerekirse büyütme + koyu zeminde ters çevirme. */
-    fun prepare(src: Bitmap): Bitmap {
+    /**
+     * Tüm ekran okumasının sonrası: sözlükte karşılığı olmayan satırları (çizim, doku, efekt) at, temizle,
+     * tek harf karışıklıklarını sözlükle düzelt. Sözlük yüklü değilse sadece temizler.
+     */
+    fun cleanFull(raw: String): String {
+        if (!Dictionary.ready) return TextCleaner.clean(raw)
+        val known: (String) -> Boolean = { Dictionary.lookup(it).isNotEmpty() }
+        return PageText.correct(TextCleaner.clean(PageText.keepRussianLines(raw, known)), known)
+    }
+
+    /** Baloncuk/elle seçilen alan: temizle + sözlükle tek harf düzeltmesi. */
+    fun cleanBlock(raw: String): String {
+        val s = TextCleaner.clean(raw)
+        if (!Dictionary.ready) return s
+        return PageText.correct(s) { Dictionary.lookup(it).isNotEmpty() }
+    }
+
+    /** Kenarlardaki siyah bantları (durum çubuğu, sayfa dışı) kırpar. */
+    private fun trim(src: Bitmap): Bitmap {
+        // hız için küçük kopyada bul, sonra asıl görüntüde kes
+        val f = maxOf(1, maxOf(src.width, src.height) / 800)
+        val sw = (src.width / f).coerceAtLeast(1); val sh = (src.height / f).coerceAtLeast(1)
+        val small = if (f == 1) src else Bitmap.createScaledBitmap(src, sw, sh, false)
+        val px = IntArray(sw * sh); small.getPixels(px, 0, sw, 0, 0, sw, sh)
+        if (small !== src) small.recycle()
+        val lum = IntArray(px.size) { i -> val c = px[i]; ((c shr 16 and 0xFF) * 299 + (c shr 8 and 0xFF) * 587 + (c and 0xFF) * 114) / 1000 }
+        val (l, t, r, b) = PageText.trimDark(lum, sw, sh).toList()
+        val x0 = l * f; val y0 = t * f
+        val x1 = minOf(src.width, r * f); val y1 = minOf(src.height, b * f)
+        if (x0 == 0 && y0 == 0 && x1 == src.width && y1 == src.height) return src
+        if (x1 - x0 < 16 || y1 - y0 < 16) return src
+        return Bitmap.createBitmap(src, x0, y0, x1 - x0, y1 - y0)
+    }
+
+    /** Gri ton + gerekirse büyütme (en az [minScale]) + koyu zeminde ters çevirme. */
+    fun prepare(src: Bitmap, minScale: Float = 1f): Bitmap {
         // Yazı yüksekliği küçükse Tesseract zorlanır: kısa kenar 900 px'in altındaysa büyüt
-        val scale = when {
+        val scale = maxOf(minScale, when {
             minOf(src.width, src.height) < 300 -> 3f
             minOf(src.width, src.height) < 900 -> 2f
             else -> 1f
-        }
+        })
         val w = (src.width * scale).toInt(); val h = (src.height * scale).toInt()
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val gray = ColorMatrix().apply { setSaturation(0f) }

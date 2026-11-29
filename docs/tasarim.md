@@ -111,3 +111,13 @@ argo, kültürel, ses efekti) · kelime kartları · sesli okuma (telefonun Rus�
 - `Ocr.isDark` artık sadece orta bölgeye bakıyor (üst/alt siyah bantlar sayfayı koyu göstermesin).
 - Geçmişi temizle: önce `history.backup.json`'a kopyalanır, "Geri al" ile döner. OCR eğitim verisi silinmez.
 - Ana ekranda sağ üstte dişli; Ayarlar kart kart, her biri bir soruyla; seyrek kullanılanlar "Gelişmiş"te. Yapay zeka ayarlarında üstte telefondaki model + Gemini anahtarı, diğerleri "Gelişmiş"te.
+### 0.9 — Okuma iyileştirmesi (ekran görüntüsü testiyle seçildi)
+- Deneme modu: `gradlew :samples:test -Psamples=explore` farklı ayarları aynı 56 görüntüde yan yana ölçer (`ocr-samples/explore.tsv`).
+- Saf yardımcılar `ocr/PageText.kt` (telefon ve test aynı kodu kullanır): kenar kırpma, Otsu, `isDark`, sözlükle satır eleme, sözlükle tek harf düzeltme.
+- Sonuçlar (ortalama F1): eski PSM 3 → 51.2 (4 boş sayfa) · PSM 11 + kırp + 2x → 56.7 · + siyah-beyaz → 53.3 (kötü) · + satır eleme → 63.5 · + düzeltme → 64.1 · **kırpmasız PSM 11 + en az 2x + satır eleme → 66.6** · kırp + 3x → 64.8. Kenar kırpma ve siyah-beyaz her seferinde kötüleştirdi.
+- Uygulamada tüm ekran (`Ocr.read(fullScreen = true)`): PSM 11 (dağınık yazı), en az 2x büyütme, sonra `Ocr.cleanFull` = sözlükte karşılığı olmayan satırları at → temizle → tek harf düzelt. Baloncuk ve elle seçilen kutu: `Ocr.cleanBlock` = temizle → tek harf düzelt (sadece tek bir sözlük adayı varsa).
+- `SamplesTest.APP` = `Ocr.FULL_*` ayarları; ikisi birlikte değişir.
+- Kötüleşen 2 sayfa (19.39.36 (5): 92.8 → 71.4, 19.39.29 (2): 75 → 54.4): yan yana baloncuklarda PSM 11 iki baloncuğun satırlarını tek satıra yapıştırıyor ("Что вы ссмовашу работу"). Ortalama 52.1 → 67.1 olduğu için kabul edildi, yeni karşılaştırma noktası bu.
+- 3. tur, iki aşama (telefondaki TextFinder gibi: önce kelime yerleri → `PageText.group` ile baloncuklar → her biri PSM 6 + `cleanBlock` + `isRussian`): PSM 11 kelime 64.1 · PSM 11 satır 61.8 · PSM 3 kelime 63.0 (isabet 82.1 ama 3 boş sayfa) · PSM 12 kelime 64.8. Hiçbiri tek parça PSM 11'i (67.1) geçmedi; telefonda yer bulmayı ML Kit yaptığı için bu yol yalnızca testte (`Cfg.balloons`).
+- Gruplama/sıralama/Rusça testi `PageText`'e taşındı (`group`, `order`, `isRussian`); `TextFinder.merge` bunu kullanıyor.
+- Sonraki: yapay zeka OCR hatasını düzeltsin (sözlük korumalı), sonra Gemma 3n'e baloncuk resmi de gösterilsin (LiteRT-LM resim desteği ve hız önce kontrol), 1.0'da çizgi roman yazı tipleriyle Tesseract eğitimi.

@@ -249,7 +249,8 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                     if (cached != null) explain(cached.ru, cached.confidence, hash, true)
                     else {
                         val o = Ocr.read(ctx, bmp, full)
-                        val ru = TextCleaner.clean(o.raw)
+                        withContext(Dispatchers.IO) { runCatching { Dictionary.load(ctx) } }
+                        val ru = if (full) Ocr.cleanFull(o.raw) else Ocr.cleanBlock(o.raw)
                         if (ru.isBlank()) Reading("", "", null, emptyList(), o.confidence, false,
                             S("Yazı bulunamadı. Kutuyu sadece yazının etrafına çiz."))
                         else explain(ru, o.confidence, hash, false)

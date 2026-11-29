@@ -1,0 +1,199 @@
+package app.puzyr.capture
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import app.puzyr.ocr.Pt
+import app.puzyr.ocr.Region
+import app.puzyr.ocr.RegionKind
+import app.puzyr.ocr.Regions
+import app.puzyr.ocr.Selection
+import app.puzyr.ocr.TextFinder
+import app.puzyr.ui.Axon
+import app.puzyr.ui.S
+import kotlin.math.roundToInt
+
+/** Seçim sırasında okuma sırası: elle modda (ya da "Elle" sırasında) dokunuş/çizim sırası, yoksa otomatik. */
+fun numberedRegions(sel: Selection, auto: Boolean, mode: TextFinder.OrderMode): List<Region> =
+    Regions.order(sel.regions, if (auto) mode else TextFinder.OrderMode.MANUAL, sel.manual)
+
+/**
+ * Donmuş sayfanın üstünde alan seçimi. Sürükle: yeni alan (kutu ya da serbest şekil). Uzun bas: sil.
+ * Dokun: numara ver / geri al (elle numaralamada).
+ */
+@Composable
+fun PageSelectLayer(
+    shotW: Int, shotH: Int, sel: Selection, tool: RegionKind, auto: Boolean,
+    mode: TextFinder.OrderMode, onChange: (Selection) -> Unit,
+) {
+    var view by remember { mutableStateOf(IntSize.Zero) }
+    var stroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    val current by rememberUpdatedState(sel)
+    val change by rememberUpdatedState(onChange)
+    val kind by rememberUpdatedState(tool)
+    val manualTap by rememberUpdatedState(!auto || mode == TextFinder.OrderMode.MANUAL)
+
+    fun img(o: Offset) = Pt((o.x * shotW / view.width).roundToInt(), (o.y * shotH / view.height).roundToInt())
+
+    Box(Modifier.fillMaxSize().onSizeChanged { view = it }) {
+        Canvas(
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { o ->
+                            if (view.width == 0 || !manualTap) return@detectTapGestures
+                            val p = img(o)
+                            Regions.hit(current.regions, p.x, p.y)?.let { change(current.toggle(it.id)) }
+                        },
+                        onLongPress = { o ->
+                            if (view.width == 0) return@detectTapGestures
+                            val p = img(o)
+                            Regions.hit(current.regions, p.x, p.y)?.let { change(current.remove(it.id)) }
+                        },
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = { stroke = listOf(it) },
+                        onDrag = { c, _ -> c.consume(); stroke = stroke + c.position },
+                        onDragCancel = { stroke = emptyList() },
+                        onDragEnd = {
+                            val s = stroke; stroke = emptyList()
+                            if (s.size < 2 || view.width == 0) return@detectDragGestures
+                            val id = current.nextId()
+                            val r = if (kind == RegionKind.BOX) Regions.box(id, img(s.first()), img(s.last()), shotW, shotH)
+                            else Regions.free(id, s.map { img(it) }, shotW, shotH)
+                            if (r != null) change(current.add(r))
+                        },
+                    )
+                },
+        ) {
+            val sx = size.width / shotW; val sy = size.height / shotH
+            for (r in current.regions) {
+                val color = Axon.Halo
+                if (r.kind == RegionKind.FREE) {
+                    val path = Path().apply {
+                        r.path.forEachIndexed { i, p -> if (i == 0) moveTo(p.x * sx, p.y * sy) else lineTo(p.x * sx, p.y * sy) }
+                        close()
+                    }
+                    drawPath(path, Color(0x33D9C7A3)); drawPath(path, color, style = Stroke(width = 3f))
+                } else {
+                    val tl = Offset(r.box.l * sx, r.box.t * sy); val sz = Size(r.box.w * sx, r.box.h * sy)
+                    drawRect(Color(0x33D9C7A3), tl, sz); drawRect(color, tl, sz, style = Stroke(width = 3f))
+                }
+            }
+            if (stroke.size > 1) {
+                if (kind == RegionKind.BOX) {
+                    val a = stroke.first(); val b = stroke.last()
+                    val tl = Offset(minOf(a.x, b.x), minOf(a.y, b.y))
+                    drawRect(Axon.Halo, tl, Size(kotlin.math.abs(a.x - b.x), kotlin.math.abs(a.y - b.y)), style = Stroke(width = 3f))
+                } else {
+                    val path = Path().apply { stroke.forEachIndexed { i, o -> if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
+                    drawPath(path, Axon.Halo, style = Stroke(width = 4f))
+                }
+            }
+        }
+        // numara rozetleri
+        if (view.width > 0) {
+            val order = numberedRegions(sel, auto, mode)
+            val half = with(LocalDensity.current) { 10.dp.toPx() }
+            for (r in sel.regions) {
+                val n = order.indexOfFirst { it.id == r.id } + 1
+                val x = r.box.l.toFloat() * view.width / shotW; val y = r.box.t.toFloat() * view.height / shotH
+                Text(
+                    if (n > 0) n.toString() else "·",
+                    style = MaterialTheme.typography.labelMedium, color = Axon.Halo,
+                    modifier = Modifier
+                        .offset { IntOffset((x - half).toInt().coerceAtLeast(0), (y - half).toInt().coerceAtLeast(0)) }
+                        .background(Axon.Graphite, CircleShape)
+                        .border(1.dp, Axon.Halo, CircleShape)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Parmakla sürüklenebilen her şey için: konumu hatırlar, ekranın içinde kalır. */
+@Composable
+private fun Draggable(startX: Float, startY: Float, content: @Composable (Modifier) -> Unit) {
+    var area by remember { mutableStateOf(IntSize.Zero) }
+    var self by remember { mutableStateOf(IntSize.Zero) }
+    var pos by remember { mutableStateOf<Offset?>(null) }
+    fun clamp(o: Offset) = Offset(
+        o.x.coerceIn(0f, (area.width - self.width).coerceAtLeast(0).toFloat()),
+        o.y.coerceIn(0f, (area.height - self.height).coerceAtLeast(0).toFloat()),
+    )
+    Box(Modifier.fillMaxSize().onSizeChanged { area = it }) {
+        val p = clamp(pos ?: Offset(area.width * startX, area.height * startY))
+        val live by rememberUpdatedState(p)
+        content(
+            Modifier
+                .offset { IntOffset(p.x.roundToInt(), p.y.roundToInt()) }
+                .onSizeChanged { self = it }
+                .pointerInput(Unit) { detectDragGestures { c, d -> c.consume(); pos = clamp(live + d) } },
+        )
+    }
+}
+
+/** Saklanmış panel: dokununca açılır. */
+@Composable
+fun FloatingBubble(label: String, onClick: () -> Unit) {
+    Draggable(0.84f, 0.62f) { m ->
+        Box(
+            m.size(56.dp).background(Axon.Graphite, CircleShape).border(2.dp, Axon.Halo, CircleShape).clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { Text(label, style = MaterialTheme.typography.titleMedium, color = Axon.Halo) }
+    }
+}
+
+/** Elle seçim araçları: kutu, serbest çizim, geri al. */
+@Composable
+fun ToolStrip(tool: RegionKind, onTool: (RegionKind) -> Unit, onUndo: () -> Unit) {
+    Draggable(0.03f, 0.04f) { m ->
+        val shape = RoundedCornerShape(8.dp)
+        Row(m.background(Axon.Graphite, shape).border(1.dp, Axon.Trait, shape).padding(4.dp)) {
+            @Composable
+            fun item(text: String, on: Boolean, click: () -> Unit) = Text(
+                text, style = MaterialTheme.typography.labelLarge, color = if (on) Axon.Vide else Axon.Encre,
+                modifier = Modifier.background(if (on) Axon.Halo else Axon.Graphite, shape)
+                    .clickable(onClick = click).padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+            item("▭ " + S("kutu"), tool == RegionKind.BOX) { onTool(RegionKind.BOX) }
+            item("✎ " + S("serbest"), tool == RegionKind.FREE) { onTool(RegionKind.FREE) }
+            item("↶", false, onUndo)
+        }
+    }
+}

@@ -40,11 +40,53 @@ object Ocr {
         return root
     }
 
+    /**
+     * Kullanıcının yüklediği model (ayarlar › "OCR modeli yükle"). Gerçek çizgi roman sayfalarıyla eğitilen model
+     * depo açıkken APK'ya konmuyor (CLAUDE.md, Kararlar): Faruk dosyayı telefona kendisi kopyalar.
+     */
+    private fun customRoot(ctx: Context) = File(ctx.filesDir, "ocr-custom")
+    private fun customFile(ctx: Context) = File(customRoot(ctx), "tessdata/$LANG.traineddata")
+
+    /** Yüklü kendi modelin boyutu (bayt), yoksa null. */
+    fun customModelSize(ctx: Context): Long? = customFile(ctx).takeIf { it.exists() }?.length()
+
+    /** Seçilen dosyayı dener; Tesseract açabiliyorsa kendi model olarak kaydeder ve motoru yeniden kurar. */
+    suspend fun installModel(ctx: Context, uri: android.net.Uri): Long = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val tmpRoot = File(ctx.cacheDir, "ocr-import").apply { deleteRecursively() }
+            try {
+                val tmp = File(tmpRoot, "tessdata/$LANG.traineddata").apply { parentFile?.mkdirs() }
+                (ctx.contentResolver.openInputStream(uri) ?: error("Dosya açılamadı")).use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                check(tmp.length() > 1_000_000) { "Bu bir OCR modeli değil (dosya çok küçük)" }
+                val test = TessBaseAPI()
+                val ok = runCatching { test.init(tmpRoot.absolutePath, LANG, TessBaseAPI.OEM_LSTM_ONLY) }.getOrDefault(false)
+                runCatching { test.recycle() }
+                check(ok) { "Bu dosya bir Tesseract modeli değil" }
+                val dst = customFile(ctx).apply { parentFile?.mkdirs() }
+                tmp.copyTo(dst, overwrite = true)
+                api?.recycle(); api = null
+                dst.length()
+            } finally {
+                tmpRoot.deleteRecursively()
+            }
+        }
+    }
+
+    /** Kendi modeli sil, uygulamadaki varsayılan modele dön. */
+    suspend fun removeModel(ctx: Context) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            customRoot(ctx).deleteRecursively()
+            api?.recycle(); api = null
+        }
+    }
+
     private fun engine(ctx: Context): TessBaseAPI {
         api?.let { return it }
-        val root = ensureData(ctx)
         val t = TessBaseAPI()
-        check(t.init(root.absolutePath, LANG, TessBaseAPI.OEM_LSTM_ONLY)) { "OCR motoru açılamadı" }
+        // önce kendi model; açılmazsa (bozuk dosya) uygulamadaki varsayılan model
+        val custom = customFile(ctx).exists() &&
+            runCatching { t.init(customRoot(ctx).absolutePath, LANG, TessBaseAPI.OEM_LSTM_ONLY) }.getOrDefault(false)
+        if (!custom) check(t.init(ensureData(ctx).absolutePath, LANG, TessBaseAPI.OEM_LSTM_ONLY)) { "OCR motoru açılamadı" }
         t.setVariable(TessBaseAPI.VAR_CHAR_WHITELIST, WHITELIST)
         t.setVariable("preserve_interword_spaces", "1")
         api = t

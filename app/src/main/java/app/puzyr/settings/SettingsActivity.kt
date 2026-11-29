@@ -48,6 +48,7 @@ import app.puzyr.BuildConfig
 import app.puzyr.ai.AiActivity
 import app.puzyr.ai.LocalLlm
 import app.puzyr.ai.Notes
+import app.puzyr.ocr.Ocr
 import app.puzyr.ocr.TextFinder
 import app.puzyr.translate.Translator
 import app.puzyr.ui.Axon
@@ -114,6 +115,17 @@ private fun SettingsScreen(onBack: () -> Unit) {
 
     var lang by remember { mutableStateOf(Translator.targetLang(ctx)) }
     var models by remember { mutableStateOf<String?>(null) }
+    var ocrSize by remember { mutableStateOf(Ocr.customModelSize(ctx)) }
+    var ocrMsg by remember { mutableStateOf<String?>(null) }
+    val ocrPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            ocrMsg = S("Model deneniyor…")
+            scope.launch {
+                ocrMsg = runCatching { Ocr.installModel(ctx, uri) }
+                    .fold({ ocrSize = it; S("Yüklendi. Bundan sonraki okumalar bu modelle yapılır.") }, { S("Yüklenemedi: %s").format(it.message) })
+            }
+        }
+    }
     var order by remember { mutableStateOf(TextFinder.loadMode(ctx)) }
     var advanced by remember { mutableStateOf(false) }
     val missing = listOf(overlayOk, notifOk, installOk).count { !it }
@@ -226,6 +238,17 @@ private fun SettingsScreen(onBack: () -> Unit) {
                     }
                 })
                 models?.let { Text(it, style = t.bodySmall, color = Axon.Cendre) }
+            }
+            SettingCard(S("OCR modeli"), S("Çizgi roman yazısıyla eğitilmiş bir Tesseract modeli (.traineddata) yükleyebilirsin.")) {
+                Text(
+                    ocrSize?.let { S("Kendi modelin kullanılıyor (%d MB).").format(it / 1_000_000) } ?: S("Uygulamanın varsayılan modeli kullanılıyor."),
+                    style = t.bodyMedium, color = Axon.Halo,
+                )
+                GhostButton(S("OCR modeli yükle"), onClick = { ocrPicker.launch(arrayOf("*/*")) })
+                if (ocrSize != null) GhostButton(S("Varsayılan modele dön"), onClick = {
+                    scope.launch { Ocr.removeModel(ctx); ocrSize = null; ocrMsg = S("Varsayılan modele dönüldü.") }
+                })
+                ocrMsg?.let { Text(it, style = t.bodySmall, color = Axon.Cendre) }
             }
             SettingCard("Xiaomi / Poco (HyperOS)", S("Uygulama ayarları › Diğer izinler: \"Arka planda açılır pencereler\" ve \"Otomatik başlatma\" açık olsun. Pil tasarrufu: \"Kısıtlama yok\".")) {
                 GhostButton(S("Uygulama ayarlarını aç"), onClick = {

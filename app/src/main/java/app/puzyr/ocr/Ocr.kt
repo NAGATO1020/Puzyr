@@ -87,9 +87,16 @@ object Ocr {
         return out
     }
 
-    /** Ortalama parlaklık düşükse (siyah zemin üstüne beyaz yazı) true. */
+    /**
+     * Ortalama parlaklık düşükse (siyah zemin üstüne beyaz yazı) true.
+     * Sadece ortadaki bölgeye bakılır (%20–%80): ekran görüntülerinin üst/alt siyah bantları
+     * beyaz sayfayı "koyu" gösterip ters çevirtiyordu (ekran görüntüsü testi buldu).
+     */
     private fun isDark(b: Bitmap): Boolean {
-        val small = Bitmap.createScaledBitmap(b, 32, 32, true)
+        val x = b.width / 5; val y = b.height / 5
+        val mid = Bitmap.createBitmap(b, x, y, (b.width - 2 * x).coerceAtLeast(1), (b.height - 2 * y).coerceAtLeast(1))
+        val small = Bitmap.createScaledBitmap(mid, 32, 32, true)
+        if (mid !== b && mid !== small) mid.recycle()
         var sum = 0L
         for (y in 0 until 32) for (x in 0 until 32) {
             val c = small.getPixel(x, y)

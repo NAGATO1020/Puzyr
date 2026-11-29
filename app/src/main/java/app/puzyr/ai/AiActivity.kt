@@ -82,6 +82,8 @@ private fun AiScreen(onBack: () -> Unit) {
     var useLocal by remember { mutableStateOf(Notes.useLocal(ctx)) }
     var useCloud by remember { mutableStateOf(Notes.useCloud(ctx)) }
     var auto by remember { mutableStateOf(Notes.auto(ctx)) }
+    var cloudFirst by remember { mutableStateOf(Notes.cloudFirst(ctx)) }
+    var advanced by remember { mutableStateOf(false) }
     var test by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
@@ -90,11 +92,20 @@ private fun AiScreen(onBack: () -> Unit) {
         Text(S("Yapay zeka notları"), style = t.headlineSmall, color = Axon.Encre)
         Spacer(Modifier.height(4.dp))
         Text(
-            S("Deyim, argo, atasözü, kültürel gönderme ve ses efektlerini açıklar, daha doğal bir çeviri önerir. Önce telefondaki model denenir; yoksa ya da olmazsa bulut."),
+            S("Deyim, argo, atasözü, kültürel gönderme ve ses efektlerini açıklar, daha doğal bir çeviri önerir. İnternet varken bulut (Gemini), yokken telefondaki model."),
             style = t.bodySmall, color = Axon.Cendre,
         )
+        // şu an hangi sırayla denenecek
+        val order = remember(tick) {
+            Notes.sources(ctx).joinToString(" › ") { s -> if (s == "local") LocalLlm.name(ctx) else Cloud.PROVIDERS.first { it.id == s }.label }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (order.isBlank()) S("Şu an kullanılabilir yapay zeka yok.") else S("Şu an sıra: %s").format(order),
+            style = t.bodySmall, color = Axon.Halo,
+        )
 
-        Section(S("Telefondaki model"))
+        Section(S("İnternet yokken · telefondaki model"))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LocalLlm.MODELS.forEach { m ->
                 Chip(m.name.substringBefore(" ("), selected = model.id == m.id) {
@@ -171,21 +182,37 @@ private fun AiScreen(onBack: () -> Unit) {
             }
         }
 
-        Section(S("Ayarlar"))
-        Toggle(S("Telefondaki modeli kullan"), useLocal) { useLocal = it; Notes.set(ctx, "aiLocal", it) }
-        Hairline()
-        Toggle(S("Bulut yedeğini kullan"), useCloud) { useCloud = it; Notes.set(ctx, "aiCloud", it) }
-        Hairline()
-        Toggle(S("Notları otomatik getir (her çeviride)"), auto) { auto = it; Notes.set(ctx, "aiAuto", it) }
-
-        Section(S("Bulut anahtarları"))
+        // İnternet varken kullanılan: Gemini (en iyi kalite, ücretsiz anahtar)
+        Section(S("İnternet varken · Google Gemini"))
         Text(
-            S("Her biri ücretsiz hesapla alınır. Anahtar sadece bu telefonda, şifreli saklanır. Sıra: yukarıdan aşağı."),
+            S("En iyi çeviri. Ücretsiz anahtar Google hesabıyla alınır; sadece bu telefonda, şifreli saklanır."),
             style = t.bodySmall, color = Axon.Cendre,
         )
-        Cloud.PROVIDERS.forEachIndexed { i, p ->
-            if (i > 0) Hairline()
-            ProviderRow(p)
+        ProviderRow(Cloud.PROVIDERS.first(), showModel = advanced)
+
+        Section(S("Kullanım"))
+        Toggle(S("Her çeviride notları kendiliğinden getir"), auto) { auto = it; Notes.set(ctx, "aiAuto", it) }
+
+        Spacer(Modifier.height(16.dp))
+        Row(
+            Modifier.fillMaxWidth().clickable { advanced = !advanced }.padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(S("Gelişmiş"), style = t.titleMedium, color = Axon.Cendre, modifier = Modifier.weight(1f))
+            Text(if (advanced) "▴" else "▾", style = t.titleMedium, color = Axon.Cendre)
+        }
+        if (advanced) {
+            Toggle(S("Telefondaki modeli kullan"), useLocal) { useLocal = it; Notes.set(ctx, "aiLocal", it) }
+            Hairline()
+            Toggle(S("Bulutu kullan"), useCloud) { useCloud = it; Notes.set(ctx, "aiCloud", it) }
+            Hairline()
+            Toggle(S("İnternet varsa önce bulut (Gemini)"), cloudFirst) { cloudFirst = it; Notes.set(ctx, "aiCloudFirst", it) }
+            Section(S("Diğer bulut servisleri"))
+            Text(S("Gemini olmazsa sırayla denenir. İsteğe bağlı."), style = t.bodySmall, color = Axon.Cendre)
+            Cloud.PROVIDERS.drop(1).forEachIndexed { i, p ->
+                if (i > 0) Hairline()
+                ProviderRow(p, showModel = true)
+            }
         }
 
         Section(S("Dene"))
@@ -206,7 +233,7 @@ private fun AiScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun ProviderRow(p: Cloud.Provider) {
+private fun ProviderRow(p: Cloud.Provider, showModel: Boolean) {
     val ctx = LocalContext.current
     val t = MaterialTheme.typography
     var saved by remember { mutableStateOf(Cloud.key(ctx, p) != null) }
@@ -218,7 +245,7 @@ private fun ProviderRow(p: Cloud.Provider) {
             Text(if (saved) S("Anahtar kayıtlı") else S("Anahtar yok"), style = t.labelMedium, color = if (saved) Axon.Halo else Axon.Cendre)
         }
         Field(key, { key = it }, if (saved) S("Yeni anahtar (değiştirmek için)") else S("API anahtarı"), secret = true)
-        Field(model, { model = it }, S("Model adı"))
+        if (showModel) Field(model, { model = it }, S("Model adı"))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GhostButton(S("Kaydet"), onClick = {
                 if (key.isNotBlank()) { Cloud.setKey(ctx, p, key); key = ""; saved = true }

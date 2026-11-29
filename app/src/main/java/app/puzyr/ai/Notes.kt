@@ -108,11 +108,26 @@ object Notes {
         return list
     }
 
-    /** Kullanılabilir kaynaklar, denenecek sırayla. */
-    fun sources(ctx: Context): List<String> = buildList {
-        if (LocalLlm.installed(ctx) && useLocal(ctx)) add("local")
-        if (useCloud(ctx)) Cloud.PROVIDERS.forEach { if (Cloud.key(ctx, it) != null) add(it.id) }
+    /**
+     * Kullanılabilir kaynaklar, denenecek sırayla.
+     * İnternet varsa (ve "önce bulut" açıksa) bulut başta: Gemini çok daha iyi çevirir.
+     * İnternet yoksa telefondaki model başta; bulut sona kalır (zaten çalışmaz).
+     */
+    fun sources(ctx: Context): List<String> {
+        val local = if (LocalLlm.installed(ctx) && useLocal(ctx)) listOf("local") else emptyList()
+        val cloud = if (useCloud(ctx)) Cloud.PROVIDERS.filter { Cloud.key(ctx, it) != null }.map { it.id } else emptyList()
+        return if (cloudFirst(ctx) && online(ctx)) cloud + local else local + cloud
     }
+
+    /** Gerçekten internete çıkabilen bir bağlantı var mı. */
+    fun online(ctx: Context): Boolean = runCatching {
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(false)
+
+    fun cloudFirst(ctx: Context) = prefs(ctx).getBoolean("aiCloudFirst", true)
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("puzyr", Context.MODE_PRIVATE)
     fun useLocal(ctx: Context) = prefs(ctx).getBoolean("aiLocal", true)

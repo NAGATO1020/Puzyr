@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Puzyr"
 include(":app")
+include(":samples")

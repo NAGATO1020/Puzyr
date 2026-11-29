@@ -101,3 +101,13 @@ argo, kültürel, ses efekti) · kelime kartları · sesli okuma (telefonun Rus�
 - Ana ekran sade: güncelleme kartı, (eksikse) baloncuk izinleri, Baloncuğu başlat/kapat, "Geçmiş ve kelimeler" ve "Ayarlar" satırları.
 - Ayarlar (`settings/SettingsActivity`): arayüz dili, yazı boyutu, çeviri dili + dil paketleri, yapay zeka (durum + Yapay zeka ayarları), baloncuk sırası, Rusça seslendirme, bütün izinler + HyperOS, sürüm.
 - Ortak parçalar `ui/Widgets.kt`: SectionTitle, OptionChip, PermissionRow, MenuRow.
+### 0.8.2 — İnternet varken önce bulut
+- `Notes.sources`: internet varsa (doğrulanmış bağlantı, `ACCESS_NETWORK_STATE`) ve "İnternet varsa önce bulut" açıksa (varsayılan açık) sıra: Gemini › Groq › OpenRouter › telefondaki model. İnternet yoksa telefondaki model başta.
+- Yapay zeka ayarlarında "Şu an sıra: …" satırı, o anki sırayı gösterir.
+### 0.8.3 — Ekran görüntüsü testi, geçmişi temizleme, sade ayarlar
+- `samples/` modülü (saf JVM): `ocr-samples/real` içindeki 56 ekran görüntüsü telefondakiyle aynı Tesseract (tess4j 5.13, tessdata_best rus, aynı karakter listesi, aynı görüntü hazırlığı) + `TextCleaner` ile okunur, `transcripts.txt` ile kelime torbası karşılaştırması (bulma / isabet / F1). `report.tsv`, ham okumalar `out/`. `baseline.tsv`'ye göre ortalama F1 2 puan ya da tek görüntü 15 puan düşerse test başarısız. `release.ps1` her yayından önce çalıştırır.
+- Sınır: telefonda "Tüm ekran" önce ML Kit ile baloncuk kutularını bulur; bilgisayarda ML Kit yok, sayfa bütün olarak okunur (telefondaki yedek yol, PSM 3).
+- İlk ölçüm (PSM 3): bulma 44.1, isabet 73.9, F1 52.1. 3 sayfada Tesseract hiç metin döndürmüyor (siyah kenarlı sayfalar). Deneme: PSM 12 → F1 57.0 (bulma 60.1, isabet 55.6), PSM 11 → 55.5, PSM 6 → 31.3.
+- `Ocr.isDark` artık sadece orta bölgeye bakıyor (üst/alt siyah bantlar sayfayı koyu göstermesin).
+- Geçmişi temizle: önce `history.backup.json`'a kopyalanır, "Geri al" ile döner. OCR eğitim verisi silinmez.
+- Ana ekranda sağ üstte dişli; Ayarlar kart kart, her biri bir soruyla; seyrek kullanılanlar "Gelişmiş"te. Yapay zeka ayarlarında üstte telefondaki model + Gemini anahtarı, diğerleri "Gelişmiş"te.

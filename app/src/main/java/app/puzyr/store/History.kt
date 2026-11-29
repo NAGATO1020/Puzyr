@@ -98,6 +98,36 @@ object History {
 
     fun count(ctx: Context) = all(ctx).size
 
+    private fun backup(ctx: Context) = File(ctx.filesDir, "history.backup.json")
+
+    /**
+     * Geçmişi temizler. Silinmez: önce yedeğe taşınır (history.backup.json), [restore] ile geri gelir.
+     * Bir sonraki temizlemede eski yedeğin yerini yeni yedek alır.
+     */
+    @Synchronized
+    fun clear(ctx: Context) {
+        save(ctx)
+        val f = file(ctx)
+        if (f.exists()) f.copyTo(backup(ctx), overwrite = true)
+        cache = mutableListOf()
+        save(ctx)
+    }
+
+    fun hasBackup(ctx: Context) = backup(ctx).let { it.exists() && it.length() > 2 }
+
+    /** Son temizlemeden önceki geçmişi geri getirir; o arada eklenenler de korunur. */
+    @Synchronized
+    fun restore(ctx: Context) {
+        if (!hasBackup(ctx)) return
+        val now = all(ctx).toList()
+        backup(ctx).copyTo(file(ctx), overwrite = true)
+        cache = null
+        val old = all(ctx)
+        now.forEach { if (it !in old) old += it }
+        save(ctx)
+        backup(ctx).delete()
+    }
+
     /** Geçmiş, yeniden eskiye; aynı metnin kayıtları tek satırda birleşir (çeviriler, notlar, kelimeler). */
     fun entries(ctx: Context): List<Entry> =
         all(ctx).groupBy { it.ru }.values.map { g ->

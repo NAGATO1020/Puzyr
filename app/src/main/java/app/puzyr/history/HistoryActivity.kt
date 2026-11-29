@@ -77,9 +77,34 @@ private fun HistoryScreen(onBack: () -> Unit) {
     val lang = remember { Translator.targetLang(ctx) }
     var tab by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
-    val entries = remember { History.entries(ctx) }
-    var vocab by remember { mutableStateOf<List<Vocab>?>(null) }
     var open by remember { mutableStateOf<String?>(null) }
+    var version by remember { mutableStateOf(0) }
+    val entries = remember(version) { History.entries(ctx) }
+    var vocab by remember(version) { mutableStateOf<List<Vocab>?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
+    val canRestore = remember(version) { History.hasBackup(ctx) }
+
+    if (confirmClear) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            containerColor = Axon.Graphite,
+            title = { Text(S("Geçmiş temizlensin mi?"), color = Axon.Encre) },
+            text = {
+                Text(
+                    S("%d kayıt, kelime defteri ve yapay zeka notları temizlenir. Fikrini değiştirirsen \"Geri al\" ile geri gelir. OCR eğitim verisi silinmez.").format(entries.size),
+                    color = Axon.Cendre,
+                )
+            },
+            confirmButton = {
+                Text(S("Temizle"), style = t.labelLarge, color = Axon.Halo, modifier = Modifier.clickable {
+                    History.clear(ctx); confirmClear = false; open = null; version++
+                }.padding(12.dp))
+            },
+            dismissButton = {
+                Text(S("Vazgeç"), style = t.labelLarge, color = Axon.Encre, modifier = Modifier.clickable { confirmClear = false }.padding(12.dp))
+            },
+        )
+    }
     val fmt = remember { SimpleDateFormat("d MMM HH:mm", Locale.getDefault()) }
 
     LaunchedEffect(tab) {
@@ -129,6 +154,13 @@ private fun HistoryScreen(onBack: () -> Unit) {
                 val list = entries.filter { e ->
                     q.isEmpty() || e.ru.lowercase().contains(q) || e.translations.values.any { it.lowercase().contains(q) } ||
                         e.notes.values.any { it.lowercase().contains(q) }
+                }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(S("%d kayıt").format(entries.size), style = t.bodySmall, color = Axon.Cendre, modifier = Modifier.weight(1f))
+                    if (canRestore) Text(S("Geri al"), style = t.labelLarge, color = Axon.Halo,
+                        modifier = Modifier.clickable { History.restore(ctx); version++ }.padding(8.dp))
+                    if (entries.isNotEmpty()) Text(S("Temizle"), style = t.labelLarge, color = Axon.Encre,
+                        modifier = Modifier.clickable { confirmClear = true }.padding(8.dp))
                 }
                 if (list.isEmpty()) Text(S("Henüz kayıt yok."), style = t.bodySmall, color = Axon.Cendre)
                 LazyColumn(Modifier.fillMaxSize()) {

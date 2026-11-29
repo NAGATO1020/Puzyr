@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -119,7 +120,19 @@ private fun HomeScreen() {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
-        Text("Puzyr", style = MaterialTheme.typography.headlineSmall, color = Axon.Encre)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Puzyr", style = MaterialTheme.typography.headlineSmall, color = Axon.Encre, modifier = Modifier.weight(1f))
+            // Ayarlar: sağ üstte dişli
+            androidx.compose.material3.Icon(
+                androidx.compose.ui.res.painterResource(R.drawable.ic_gear),
+                contentDescription = S("Ayarlar"),
+                tint = Axon.Encre,
+                modifier = Modifier
+                    .clickable { ctx.startActivity(Intent(ctx, app.puzyr.settings.SettingsActivity::class.java)) }
+                    .padding(10.dp)
+                    .size(26.dp),
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Text(
             S("Rusça çizgi roman okurken baloncuğa dokun, yazıyı seç."),
@@ -210,11 +223,6 @@ private fun HomeScreen() {
             S("Geçmiş ve kelimeler"),
             S("%d kayıt").format(remember(refresh) { app.puzyr.store.History.count(ctx) }),
         ) { ctx.startActivity(Intent(ctx, app.puzyr.history.HistoryActivity::class.java)) }
-        Hairline()
-        MenuRow(
-            S("Ayarlar"),
-            S("Dil, yazı boyutu, çeviri, yapay zeka, ses, izinler"),
-        ) { ctx.startActivity(Intent(ctx, app.puzyr.settings.SettingsActivity::class.java)) }
         Hairline()
     }
 }

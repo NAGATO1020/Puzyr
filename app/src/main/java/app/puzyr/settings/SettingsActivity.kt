@@ -59,6 +59,8 @@ import app.puzyr.ui.OptionChip
 import app.puzyr.ui.PermissionRow
 import app.puzyr.ui.S
 import app.puzyr.ui.SectionTitle
+import app.puzyr.ui.SettingCard
+import app.puzyr.ui.Expander
 import app.puzyr.ui.TextSize
 import kotlinx.coroutines.launch
 
@@ -113,120 +115,123 @@ private fun SettingsScreen(onBack: () -> Unit) {
     var lang by remember { mutableStateOf(Translator.targetLang(ctx)) }
     var models by remember { mutableStateOf<String?>(null) }
     var order by remember { mutableStateOf(TextFinder.loadMode(ctx)) }
+    var advanced by remember { mutableStateOf(false) }
+    val missing = listOf(overlayOk, notifOk, installOk).count { !it }
+    var permsOpen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
         Text(S("← Geri"), style = t.labelLarge, color = Axon.Halo, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 4.dp))
         Spacer(Modifier.height(12.dp))
         Text(S("Ayarlar"), style = t.headlineSmall, color = Axon.Encre)
 
-        // — Görünüm —
-        SectionTitle(S("Arayüz dili"))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            I18n.LANGS.forEach { (code, label) -> OptionChip(label, selected = I18n.lang.value == code) { I18n.set(ctx, code) } }
-        }
-
-        SectionTitle(S("Yazı boyutu"))
-        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-        androidx.compose.foundation.layout.FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TextSize.OPTIONS.forEach { (v, label) -> OptionChip(S(label), selected = TextSize.scale.floatValue == v) { TextSize.set(ctx, v) } }
-        }
-
-        // — Çeviri —
-        SectionTitle(S("Çeviri dili"))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Translator.LANGS.forEach { (code, label) ->
-                OptionChip(label, selected = lang == code) { lang = code; Translator.setTargetLang(ctx, code) }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(S("Çeviri telefonda yapılır. Dil paketleri ilk kullanımda bir kez iner (her biri ~30 MB)."), style = t.bodySmall, color = Axon.Cendre)
-        Spacer(Modifier.height(8.dp))
-        GhostButton(S("Dil paketlerini şimdi indir"), onClick = {
-            models = S("İndiriliyor…")
-            scope.launch {
-                models = runCatching { Translator.downloadAll() }
-                    .fold({ S("Hazır: Türkçe, İngilizce, Fransızca") }, { S("İndirilemedi: %s").format(it.message) })
-            }
-        })
-        models?.let { Spacer(Modifier.height(6.dp)); Text(it, style = t.bodySmall, color = Axon.Cendre) }
-
-        // — Yapay zeka —
-        SectionTitle(S("Yapay zeka notları"))
-        Text(
-            S("Deyim, argo, atasözü ve kültürel notlar.") + " " + remember(refresh) {
-                when {
-                    LocalLlm.installed(ctx) -> S("Telefondaki model · %s").format(LocalLlm.name(ctx))
-                    Notes.sources(ctx).isNotEmpty() -> S("Bulut anahtarı kayıtlı.")
-                    else -> S("Henüz kurulmadı.")
+        SettingCard(S("Çeviri dili"), S("Rusça hangi dile çevrilsin?")) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Translator.LANGS.forEach { (code, label) ->
+                    OptionChip(label, selected = lang == code) { lang = code; Translator.setTargetLang(ctx, code) }
                 }
-            },
-            style = t.bodySmall, color = Axon.Cendre,
-        )
-        Spacer(Modifier.height(8.dp))
-        GhostButton(S("Yapay zeka ayarları"), onClick = { ctx.startActivity(Intent(ctx, AiActivity::class.java)) })
-
-        // — Tüm ekran —
-        SectionTitle(S("Baloncuk sırası (Tüm ekran)"))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextFinder.OrderMode.entries.forEach { m ->
-                OptionChip(S(m.label), selected = order == m) { order = m; TextFinder.saveMode(ctx, m) }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            when (order) {
-                TextFinder.OrderMode.AUTO -> S("Yukarıdan aşağı, aynı hizada soldan sağa (webtoon).")
-                TextFinder.OrderMode.AUTO_RTL -> S("Yukarıdan aşağı, aynı hizada sağdan sola (manga).")
-                TextFinder.OrderMode.MANUAL -> S("Baloncuklara okuma sırasıyla sen dokunursun.")
-            },
-            style = t.bodySmall, color = Axon.Cendre,
-        )
 
-        // — Ses —
-        SectionTitle(S("Rusça seslendirme"))
-        Text(
-            when (ttsState) {
-                true -> S("Hazır: \"Dinle\" Rusça okur.")
-                false -> S("Telefonda Rusça ses yok. Ayarlar › Metin okuma › Google ses motoru › Ses verilerini yükle › Rusça.")
-                null -> S("Kontrol ediliyor…")
-            },
-            style = t.bodySmall, color = Axon.Cendre,
-        )
-        if (ttsState == false) {
-            Spacer(Modifier.height(8.dp))
-            GhostButton(S("Ses ayarlarını aç"), onClick = {
+        SettingCard(S("Uygulama dili"), S("Menüler ve düğmeler hangi dilde olsun?")) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                I18n.LANGS.forEach { (code, label) -> OptionChip(label, selected = I18n.lang.value == code) { I18n.set(ctx, code) } }
+            }
+        }
+
+        SettingCard(S("Yazı boyutu"), S("Bütün ekranlarda yazılar ne kadar büyük olsun?")) {
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextSize.OPTIONS.forEach { (v, label) -> OptionChip(S(label), selected = TextSize.scale.floatValue == v) { TextSize.set(ctx, v) } }
+            }
+        }
+
+        SettingCard(
+            S("Yapay zeka"),
+            S("Deyimleri ve argoyu açıklar, çeviriyi doğal hale getirir."),
+        ) {
+            val status = remember(refresh) {
+                val names = Notes.sources(ctx).map { s -> if (s == "local") LocalLlm.name(ctx) else app.puzyr.ai.Cloud.PROVIDERS.first { it.id == s }.label }
+                if (names.isEmpty()) S("Kurulmadı.") else S("Şu an kullanılan: %s").format(names.first())
+            }
+            Text(status, style = t.bodyMedium, color = Axon.Halo)
+            GhostButton(S("Yapay zekayı ayarla"), onClick = { ctx.startActivity(Intent(ctx, AiActivity::class.java)) })
+        }
+
+        SettingCard(S("Tüm ekranda baloncuk sırası"), S("Sayfadaki baloncuklar hangi sırayla okunsun?")) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextFinder.OrderMode.entries.forEach { m ->
+                    OptionChip(S(m.label), selected = order == m) { order = m; TextFinder.saveMode(ctx, m) }
+                }
+            }
+            Text(
+                when (order) {
+                    TextFinder.OrderMode.AUTO -> S("Yukarıdan aşağı, aynı hizada soldan sağa (webtoon).")
+                    TextFinder.OrderMode.AUTO_RTL -> S("Yukarıdan aşağı, aynı hizada sağdan sola (manga).")
+                    TextFinder.OrderMode.MANUAL -> S("Baloncuklara okuma sırasıyla sen dokunursun.")
+                },
+                style = t.bodySmall, color = Axon.Cendre,
+            )
+        }
+
+        SettingCard(S("Sesli okuma"), S("\"Dinle\" düğmesi Rusçayı sesli okur.")) {
+            Text(
+                when (ttsState) {
+                    true -> S("Hazır.")
+                    false -> S("Telefonda Rusça ses yok. Ayarlar › Metin okuma › Google ses motoru › Ses verilerini yükle › Rusça.")
+                    null -> S("Kontrol ediliyor…")
+                },
+                style = t.bodyMedium, color = if (ttsState == true) Axon.Halo else Axon.Cendre,
+            )
+            if (ttsState == false) GhostButton(S("Ses ayarlarını aç"), onClick = {
                 runCatching { ctx.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
                     .onFailure { runCatching { ctx.startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) } }
             })
         }
 
-        // — İzinler —
-        SectionTitle(S("Kurulum"))
-        PermissionRow(S("Diğer uygulamaların üzerinde göster"), S("Baloncuğun ekranda durması için."), overlayOk) {
-            ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
-        }
-        Hairline()
-        PermissionRow(S("Bildirimler"), S("Baloncuk açıkken bildirimde görünür."), notifOk) {
-            if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        Hairline()
-        PermissionRow(S("Güncellemeleri kurma"), S("Havadan gelen güncellemeler için."), installOk) {
-            ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
-        }
-        Hairline()
-        Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Xiaomi / Poco (HyperOS)", style = t.titleSmall, color = Axon.Encre)
+        SettingCard(S("İzinler"), S("Baloncuğun çalışması ve güncellemeler için.")) {
             Text(
-                S("Uygulama ayarları › Diğer izinler: \"Arka planda açılır pencereler\" ve \"Otomatik başlatma\" açık olsun. Pil tasarrufu: \"Kısıtlama yok\"."),
-                style = t.bodySmall, color = Axon.Cendre,
+                if (missing == 0) S("Hepsi tamam.") else S("%d izin eksik.").format(missing),
+                style = t.bodyMedium, color = if (missing == 0) Axon.Halo else Axon.Encre,
             )
-            Spacer(Modifier.height(4.dp))
-            GhostButton(S("Uygulama ayarlarını aç"), onClick = {
-                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
-            })
+            if (missing > 0 || permsOpen) {
+                PermissionRow(S("Diğer uygulamaların üzerinde göster"), S("Baloncuğun ekranda durması için."), overlayOk) {
+                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+                }
+                Hairline()
+                PermissionRow(S("Bildirimler"), S("Baloncuk açıkken bildirimde görünür."), notifOk) {
+                    if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                Hairline()
+                PermissionRow(S("Güncellemeleri kurma"), S("Havadan gelen güncellemeler için."), installOk) {
+                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
+                }
+            } else {
+                Text(S("Ayrıntıları göster"), style = t.labelLarge, color = Axon.Cendre,
+                    modifier = Modifier.clickable { permsOpen = true }.padding(vertical = 4.dp))
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Expander(S("Gelişmiş"), advanced) { advanced = !advanced }
+        if (advanced) {
+            SettingCard(S("Çeviri paketleri"), S("Çeviri telefonda yapılır. Dil paketleri ilk kullanımda bir kez iner (her biri ~30 MB).")) {
+                GhostButton(S("Dil paketlerini şimdi indir"), onClick = {
+                    models = S("İndiriliyor…")
+                    scope.launch {
+                        models = runCatching { Translator.downloadAll() }
+                            .fold({ S("Hazır: Türkçe, İngilizce, Fransızca") }, { S("İndirilemedi: %s").format(it.message) })
+                    }
+                })
+                models?.let { Text(it, style = t.bodySmall, color = Axon.Cendre) }
+            }
+            SettingCard("Xiaomi / Poco (HyperOS)", S("Uygulama ayarları › Diğer izinler: \"Arka planda açılır pencereler\" ve \"Otomatik başlatma\" açık olsun. Pil tasarrufu: \"Kısıtlama yok\".")) {
+                GhostButton(S("Uygulama ayarlarını aç"), onClick = {
+                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+                })
+            }
         }
 
         Spacer(Modifier.height(20.dp))

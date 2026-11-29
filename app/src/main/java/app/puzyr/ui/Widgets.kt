@@ -59,6 +59,35 @@ fun PermissionRow(title: String, desc: String, ok: Boolean, onFix: () -> Unit) {
     }
 }
 
+/** Ayar kartı: başlık, altında sade bir açıklama (soru gibi), sonra seçenekler. */
+@Composable
+fun SettingCard(title: String, hint: String? = null, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Spacer(Modifier.height(12.dp))
+    Column(
+        Modifier.fillMaxWidth().background(Axon.Graphite, shape).border(1.dp, Axon.Trait, shape).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Axon.Encre)
+            hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Axon.Cendre) }
+        }
+        content()
+    }
+}
+
+/** Açılıp kapanan bölüm başlığı ("Gelişmiş" gibi). */
+@Composable
+fun Expander(title: String, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = Axon.Cendre, modifier = Modifier.weight(1f))
+        Text(if (open) "▴" else "▾", style = MaterialTheme.typography.titleMedium, color = Axon.Cendre)
+    }
+}
+
 /** Ana ekranda büyük menü satırı: başlık, açıklama, sağda ok. */
 @Composable
 fun MenuRow(title: String, desc: String, onClick: () -> Unit) {

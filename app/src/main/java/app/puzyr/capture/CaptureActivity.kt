@@ -152,7 +152,9 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
     var reading by remember { mutableStateOf<Reading?>(null) }
     var lang by remember { mutableStateOf(Translator.targetLang(ctx)) }
     var parts by remember { mutableStateOf(Collector.parts(ctx)) }
-    var expanded by remember { mutableStateOf(false) }
+    // Pencere: kullanıcının tutamaçla verdiği boy (ekran oranı; null: içeriğe göre) ve gizli mi (baloncukta)
+    var panelSize by remember { mutableStateOf<Float?>(null) }
+    var hidden by remember { mutableStateOf(false) }
     // Tüm sayfa: seçim, çevrilmiş sayfa ve hafızası. [detail]: ayrıntısı açılan alanın kimliği
     val page = remember { PageSession(ctx, shot, scope) }
     var detail by remember { mutableStateOf<Int?>(null) }
@@ -249,6 +251,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
     /** Çevrilmiş sayfada alana dokunuldu: ayrıntı penceresi (yapay zeka okumayı düzelttiyse düzeltilmiş metinle). */
     fun openDetail(r: Region) {
         detail = r.id
+        hidden = false
         page.panelOpen = false
         val crop = page.crop(r)
         selection = crop to false
@@ -271,6 +274,8 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
     val idle = phase == Phase.IDLE
     val showPanel = idle || phase == Phase.CHOOSE || phase == Phase.CONFIRM ||
         (phase == Phase.TRANSLATED && (page.panelOpen || detail != null))
+    val visible = showPanel && !hidden
+    LaunchedEffect(phase) { hidden = false }
 
     Box(Modifier.fillMaxSize().background(Axon.Vide)) {
         Image(
@@ -284,6 +289,8 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                     if (idle) detectDragGestures(
                         onDragStart = { start = it; end = it; reading = null; selection = null },
                         onDrag = { change, _ -> end = change.position },
+                        // kutu çizildi: "Çevir" düğmesi görünsün
+                        onDragEnd = { hidden = false },
                     )
                 },
         )
@@ -318,6 +325,7 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
         }
 
         // Saklanmış panel: baloncuk (+ seçim araçları); iş sürerken üstte ince çizgi
+        if (showPanel && hidden) FloatingBubble("П") { hidden = false }
         if (!showPanel) {
             if (page.status != null) {
                 LinearProgressIndicator(
@@ -333,26 +341,55 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
             }
         }
 
-        if (showPanel) BoxWithConstraints(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            val maxPanel = maxHeight * (if (expanded) 0.88f else 0.55f)
+        if (visible) BoxWithConstraints(
+            Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.BottomCenter,
+        ) {
+            val maxPanel = maxHeight * 0.55f
+            val screen = maxHeight
+            val screenPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxHeight.toPx() }
+            var panelPx by remember { mutableStateOf(0) }
             val hasPanel = !idle || busy != null || reading != null || parts.isNotEmpty()
+            val fixed = panelSize.takeIf { hasPanel }
             Column(
                 Modifier.fillMaxWidth()
+                    .then(if (fixed != null) Modifier.height(screen * fixed) else Modifier)
+                    .onSizeChanged { panelPx = it.height }
                     .background(Axon.Graphite, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                     .navigationBarsPadding(),
             ) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Axon.Trait))
                 if (hasPanel) {
-                    // Tutamaç: dokun ya da yukarı/aşağı çek → panel büyür/küçülür
+                    // Tutamaç: sürükle → boy ayarlanır; yukarı fırlat → tam ekran; aşağı fırlat → gizle; dokun → tam/normal
                     Box(
                         Modifier.fillMaxWidth()
-                            .clickable { expanded = !expanded }
-                            .pointerInput(Unit) {
-                                detectVerticalDragGestures { _, dy ->
-                                    if (dy < -8) expanded = true else if (dy > 8) expanded = false
+                            .clickable { panelSize = if (panelSize == 1f) null else 1f }
+                            .pointerInput(screenPx) {
+                                val speed = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                                var moved = 0f
+                                var size = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = { speed.resetTracking(); moved = 0f; size = panelPx / screenPx },
+                                    onDragEnd = {
+                                        when (panelRelease(size, speed.calculateVelocity().y / density)) {
+                                            PanelMove.FULL -> panelSize = 1f
+                                            PanelMove.HIDE -> {
+                                                panelSize = null
+                                                // çevrilmiş sayfanın menüsü kendi baloncuğuna döner
+                                                if (page.phase == Phase.TRANSLATED && detail == null) page.panelOpen = false
+                                                else hidden = true
+                                            }
+                                            PanelMove.KEEP -> panelSize = size
+                                        }
+                                    },
+                                ) { change, dy ->
+                                    // tutamaç boyla birlikte hareket eder: hız, toplam kaymadan hesaplanır
+                                    moved += dy
+                                    speed.addPosition(change.uptimeMillis, Offset(0f, moved))
+                                    size = (size - dy / screenPx).coerceIn(PANEL_MIN, 1f)
+                                    panelSize = size
                                 }
                             }
-                            .padding(top = 10.dp, bottom = 2.dp),
+                            .padding(top = 14.dp, bottom = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(Modifier.width(36.dp).height(4.dp).background(Axon.Trait, RoundedCornerShape(2.dp)))
@@ -360,7 +397,9 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                 }
                 if (hasPanel) {
                     Column(
-                        Modifier.fillMaxWidth().heightIn(max = maxPanel).verticalScroll(rememberScrollState())
+                        Modifier.fillMaxWidth()
+                            .then(if (fixed != null) Modifier.weight(1f) else Modifier.heightIn(max = maxPanel))
+                            .verticalScroll(rememberScrollState())
                             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
                     ) {
                         if (phase == Phase.CHOOSE) ChoosePanel(page)

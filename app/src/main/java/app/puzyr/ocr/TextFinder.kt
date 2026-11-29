@@ -91,13 +91,6 @@ object TextFinder {
         ctx.getSharedPreferences("puzyr", Context.MODE_PRIVATE).edit().putString("orderMode", m.key).apply()
 
     /** Otomatik sıra: satır satır yukarıdan aşağı; satır içinde soldan sağa ya da sağdan sola. */
-    fun autoOrder(list: List<Balloon>, rtl: Boolean): List<Balloon> {
-        val rows = mutableListOf<MutableList<Balloon>>()
-        for (b in list.sortedBy { it.rect.top }) {
-            val row = rows.lastOrNull()
-            val head = row?.first()?.rect
-            if (head != null && b.rect.top < head.centerY()) row.add(b) else rows.add(mutableListOf(b))
-        }
-        return rows.flatMap { r -> if (rtl) r.sortedByDescending { it.rect.right } else r.sortedBy { it.rect.left } }
-    }
+    fun autoOrder(list: List<Balloon>, rtl: Boolean): List<Balloon> =
+        Regions.rows(list, rtl) { PageText.Box(it.rect.left, it.rect.top, it.rect.right, it.rect.bottom) }
 }

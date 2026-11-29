@@ -49,7 +49,8 @@ object Cloud {
      */
     /**
      * HTTP 503 ("UNAVAILABLE", Google tarafı geçici olarak dolu) ve 500/502/504: anahtar ya da kota sorunu değil.
-     * Önce kısa bir beklemeyle aynı model bir kez daha denenir, olmazsa daha hafif yedek model. 429 (kota) tekrar denenmez.
+     * Önce kısa bir beklemeyle aynı model bir kez daha denenir, olmazsa daha hafif yedek model.
+     * 429 (ücretsiz kota doldu): kota model başına sayıldığı için doğrudan hafif modele geçilir.
      */
     private fun gemini(key: String, model: String, system: String, user: String, maxTokens: Int, image: ByteArray?): String {
         val models = if (model == GEMINI_FALLBACK) listOf(model) else listOf(model, GEMINI_FALLBACK)
@@ -63,13 +64,19 @@ object Cloud {
                     // 25 sn'de cevap yok: aynı modeli tekrar bekleme, hemen hafif modele geç
                     last = "zaman aşımı"; tries = 0
                 } catch (e: IllegalStateException) {
-                    if (!busy(e.message.orEmpty())) throw e
-                    last = e.message.orEmpty().take(60)
-                    if (tries > 0) Thread.sleep(1500)
+                    val msg = e.message.orEmpty()
+                    if (msg.startsWith("HTTP 429")) {
+                        // ücretsiz kota doldu; kota model başına sayılıyor: aynı modeli tekrar deneme, hafif modele geç
+                        last = "ücretsiz kota doldu"; tries = 0
+                    } else {
+                        if (!busy(msg)) throw e
+                        last = msg.take(60)
+                        if (tries > 0) Thread.sleep(1500)
+                    }
                 }
             }
         }
-        error("Gemini şu an yavaş/meşgul, yedek model de olmadı ($last)")
+        error("Gemini olmadı: $last (yedek model de olmadı)")
     }
 
     /** Gemini cevabı için beklenen en uzun süre (ms). Aşılırsa yedek modele geçilir. */

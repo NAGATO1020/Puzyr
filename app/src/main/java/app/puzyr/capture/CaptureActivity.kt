@@ -66,10 +66,7 @@ import app.puzyr.store.Collector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.puzyr.ocr.Ocr
-import app.puzyr.ocr.Balloon
-import app.puzyr.ocr.TextFinder
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.offset
+import app.puzyr.ocr.Region
 import app.puzyr.ocr.TextCleaner
 import app.puzyr.store.History
 import app.puzyr.translate.Translator
@@ -156,22 +153,9 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
     var lang by remember { mutableStateOf(Translator.targetLang(ctx)) }
     var parts by remember { mutableStateOf(Collector.parts(ctx)) }
     var expanded by remember { mutableStateOf(false) }
-    // Tüm ekran: bulunan baloncuklar ①②③, çevirileri, seçili olan
-    var balloons by remember { mutableStateOf<List<Balloon>?>(null) }
-    var balloonTr by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
-    var active by remember { mutableStateOf<Int?>(null) }
-    // Sıra: otomatik / sağdan sola / elle (elle: kullanıcı dokunarak numaralar)
-    var orderMode by remember { mutableStateOf(TextFinder.loadMode(ctx)) }
-    var manualOrder by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var numbering by remember { mutableStateOf(false) }
-    val ordered: List<Balloon> = balloons?.let { list ->
-        when (orderMode) {
-            TextFinder.OrderMode.AUTO -> TextFinder.autoOrder(list, rtl = false)
-            TextFinder.OrderMode.AUTO_RTL -> TextFinder.autoOrder(list, rtl = true)
-            TextFinder.OrderMode.MANUAL -> manualOrder.mapNotNull { id -> list.firstOrNull { it.no == id } }
-        }
-    } ?: emptyList()
-    fun shownNo(b: Balloon): Int = ordered.indexOfFirst { it.no == b.no } + 1
+    // Tüm sayfa: seçim, çevrilmiş sayfa ve hafızası. [detail]: ayrıntısı açılan alanın kimliği
+    val page = remember { PageSession(ctx, shot, scope) }
+    var detail by remember { mutableStateOf<Int?>(null) }
 
     fun cropFromView(): Bitmap? {
         val s = start ?: return null
@@ -262,88 +246,31 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
         }
     }
 
-    /** Baloncuk listesinin çevirileri (önbellekten ya da ML Kit ile), sırayla dolar. */
-    suspend fun translateBalloons(list: List<Balloon>) {
-        val m = mutableMapOf<Int, String>()
-        for (b in list) {
-            val tr = History.findTranslation(ctx, b.ru, lang) ?: runCatching { Translator.translate(b.ru, lang) }.getOrNull()
-            if (tr != null) {
-                m[b.no] = tr
-                // geçmişe yaz (görüntü parmak izi yok: 0)
-                History.add(ctx, History.Entry(System.currentTimeMillis(), 0L, b.ru, b.confidence).also { it.translations[lang] = tr })
-            }
-            balloonTr = m.toMap()
-        }
-        runCatching { History.save(ctx) }
-    }
-
-    /** Tüm ekran: baloncukları bul, numarala, çevir. Hiç bulunamazsa eski yöntemle tüm ekranı oku. */
-    fun findAll() {
-        scope.launch {
-            reading = null; active = null; balloons = null; balloonTr = emptyMap()
-            busy = S("Yazılar aranıyor…")
-            val found = runCatching {
-                TextFinder.find(ctx, shot) { i, n -> busy = S("Okunuyor %d/%d…").format(i, n) }
-            }.getOrElse { emptyList() }
-            busy = null
-            if (found.isEmpty()) { selection = shot to true; process(shot, true); return@launch }
-            balloons = found
-            manualOrder = emptyList()
-            numbering = orderMode == TextFinder.OrderMode.MANUAL
-            translateBalloons(found)
-        }
-    }
-
-    fun openBalloon(b: Balloon) {
-        active = b.no
-        val crop = Bitmap.createBitmap(shot, b.rect.left, b.rect.top, b.rect.width(), b.rect.height())
+    /** Çevrilmiş sayfada alana dokunuldu: ayrıntı penceresi (yapay zeka okumayı düzelttiyse düzeltilmiş metinle). */
+    fun openDetail(r: Region) {
+        detail = r.id
+        page.panelOpen = false
+        val crop = page.crop(r)
         selection = crop to false
-        process(crop, false, b.ru)
+        val text = page.texts.getOrNull(page.regions.indexOf(r))?.fixed ?: r.ru
+        if (text.isBlank()) { busy = null; reading = Reading("", "", null, emptyList(), 0, false, S("Yazı bulunamadı.")) }
+        else process(crop, false, text)
     }
 
-    /** Elle numaralama sırasında: dokunulan baloncuk sıradaki numarayı alır, tekrar dokununca geri alınır. */
-    fun tapBalloon(b: Balloon) {
-        if (orderMode == TextFinder.OrderMode.MANUAL && numbering) {
-            manualOrder = if (b.no in manualOrder) manualOrder - b.no else manualOrder + b.no
-            if (manualOrder.size == (balloons?.size ?: 0)) numbering = false
-        } else openBalloon(b)
-    }
+    fun closeDetail() { detail = null; reading = null; selection = null }
 
-    // Tüm ekran: sıra belli olunca bütün baloncuklar yapay zekayla, tek konuşma olarak uyarlanır
-    var aiTr by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
-    var aiFix by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
-    var aiState by remember { mutableStateOf<String?>(null) }
-    var aiRunning by remember { mutableStateOf(false) }
-    val orderKey = ordered.map { it.no to it.ru }
-    LaunchedEffect(orderKey, numbering, lang) {
-        aiTr = emptyMap(); aiFix = emptyMap(); aiState = null; aiRunning = false
-        if (numbering || ordered.isEmpty()) return@LaunchedEffect
-        if (ordered.none { app.puzyr.ai.Notes.worthAsking(it.ru) }) return@LaunchedEffect
-        if (app.puzyr.ai.Notes.sources(ctx).isEmpty()) return@LaunchedEffect
-        val todo = ordered
-        val key = lang + "\u001F" + todo.joinToString("\u001F") { it.ru }
-        val hit = balloonAiCache[key] ?: run {
-            aiRunning = true; aiState = S("Hazırlanıyor…")
-            runCatching {
-                // sayfanın resmi de gider (Gemini harfleri resimden kontrol eder; tek resim, istek sayısı artmaz)
-                val img = if (app.puzyr.ai.Notes.sendImage(ctx)) withContext(Dispatchers.Default) { runCatching { app.puzyr.ai.Notes.jpeg(shot) }.getOrNull() } else null
-                app.puzyr.ai.Notes.askBalloons(ctx, todo.map { it.ru }, lang, img) { aiState = S("%s uyarlıyor…").format(it) }
-            }.onFailure { aiState = S("Yapay zeka çevirisi alınamadı: %s").format(it.message) }
-                .getOrNull()?.also { balloonAiCache[key] = it }
-        }
-        aiRunning = false
-        if (hit != null) {
-            aiTr = todo.zip(hit.tr).associate { (b, s) -> b.no to s }
-            aiFix = todo.zip(hit.fixed).mapNotNull { (b, f) -> f?.let { b.no to it } }.toMap()
-            aiState = S("Uyarlanmış çeviri · %s").format(hit.source)
-        }
-    }
+    LaunchedEffect(Unit) { page.open(lang) { start == null && reading == null && busy == null } }
 
     LaunchedEffect(lang) {
+        page.setLang(lang)
         val s = selection; val r = reading
         if (s != null && r != null && r.ru.isNotBlank()) process(s.first, s.second, r.ru)
-        balloons?.let { translateBalloons(it) }
     }
+
+    val phase = page.phase
+    val idle = phase == Phase.IDLE
+    val showPanel = idle || phase == Phase.CHOOSE || phase == Phase.CONFIRM ||
+        (phase == Phase.TRANSLATED && (page.panelOpen || detail != null))
 
     Box(Modifier.fillMaxSize().background(Axon.Vide)) {
         Image(
@@ -353,37 +280,14 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
             modifier = Modifier
                 .fillMaxSize()
                 .onSizeChanged { viewSize = it }
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragStart = {
-                            start = it; end = it; reading = null; selection = null
-                            balloons = null; active = null
-                        },
+                .pointerInput(idle) {
+                    if (idle) detectDragGestures(
+                        onDragStart = { start = it; end = it; reading = null; selection = null },
                         onDrag = { change, _ -> end = change.position },
                     )
-                }
-                .pointerInput(balloons, orderMode, numbering) {
-                    // baloncuğa dokun → o baloncuğun ayrıntısı
-                    detectTapGestures { p ->
-                        val list = balloons ?: return@detectTapGestures
-                        if (viewSize.width == 0) return@detectTapGestures
-                        val x = p.x * shot.width / viewSize.width; val y = p.y * shot.height / viewSize.height
-                        list.firstOrNull { it.rect.contains(x.toInt(), y.toInt()) }?.let { tapBalloon(it) }
-                    }
                 },
         )
-        Canvas(Modifier.fillMaxSize()) {
-            balloons?.let { list ->
-                if (viewSize.width == 0) return@let
-                val sx = size.width / shot.width; val sy = size.height / shot.height
-                for (b in list) {
-                    val tl = Offset(b.rect.left * sx, b.rect.top * sy)
-                    val sz = androidx.compose.ui.geometry.Size(b.rect.width() * sx, b.rect.height() * sy)
-                    val on = b.no == active
-                    if (on) drawRect(Color(0x33D9C7A3), tl, sz)
-                    drawRect(if (on) Axon.Halo else Color(0xCCD9C7A3), tl, sz, style = Stroke(width = if (on) 4f else 2f))
-                }
-            }
+        if (idle) Canvas(Modifier.fillMaxSize()) {
             val s = start; val e = end
             if (s != null && e != null) {
                 val rect = Rect(Offset(min(s.x, e.x), min(s.y, e.y)), Offset(max(s.x, e.x), max(s.y, e.y)))
@@ -391,29 +295,14 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                 drawRect(Axon.Halo, rect.topLeft, rect.size, style = Stroke(width = 3f))
             }
         }
-
-        // Numara rozetleri ①②③ (kutunun sol üst köşesinde)
-        balloons?.let { list ->
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            if (viewSize.width > 0) for (b in list) {
-                val x = b.rect.left.toFloat() * viewSize.width / shot.width
-                val y = b.rect.top.toFloat() * viewSize.height / shot.height
-                val on = b.no == active
-                Text(
-                    shownNo(b).let { if (it > 0) it.toString() else "·" },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (on) Axon.Vide else Axon.Halo,
-                    modifier = Modifier
-                        .offset { androidx.compose.ui.unit.IntOffset((x - with(density) { 10.dp.toPx() }).toInt().coerceAtLeast(0), (y - with(density) { 10.dp.toPx() }).toInt().coerceAtLeast(0)) }
-                        .background(if (on) Axon.Halo else Axon.Graphite, androidx.compose.foundation.shape.CircleShape)
-                        .border(1.dp, Axon.Halo, androidx.compose.foundation.shape.CircleShape)
-                        .clickable { tapBalloon(b) }
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                )
-            }
+        if (phase == Phase.SELECTING || phase == Phase.CONFIRM) {
+            PageSelectLayer(shot.width, shot.height, page.selection, page.tool, page.auto, page.mode) { page.selection = it }
+        }
+        if (phase == Phase.TRANSLATED) {
+            PageOverlayLayer(shot.width, shot.height, page.regions, page.texts) { openDetail(it) }
         }
 
-        if (start == null && balloons == null) {
+        if (idle && start == null) {
             Text(
                 S("Çevirmek istediğin yazının etrafına bir kutu çiz"),
                 style = MaterialTheme.typography.bodyMedium,
@@ -428,9 +317,25 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
             )
         }
 
-        BoxWithConstraints(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        // Saklanmış panel: baloncuk (+ seçim araçları); iş sürerken üstte ince çizgi
+        if (!showPanel) {
+            if (page.status != null) {
+                LinearProgressIndicator(
+                    Modifier.align(Alignment.TopCenter).statusBarsPadding().fillMaxWidth(),
+                    color = Axon.Halo, trackColor = Axon.Trait,
+                )
+            }
+            if (phase == Phase.SELECTING) {
+                ToolStrip(page.tool, onTool = { page.tool = it }, onUndo = { page.selection = page.selection.undo() })
+                FloatingBubble("П ${page.selection.regions.size}") { page.toConfirm() }
+            } else {
+                FloatingBubble("П") { page.panelOpen = true }
+            }
+        }
+
+        if (showPanel) BoxWithConstraints(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             val maxPanel = maxHeight * (if (expanded) 0.88f else 0.55f)
-            val hasPanel = busy != null || reading != null || parts.isNotEmpty() || balloons != null
+            val hasPanel = !idle || busy != null || reading != null || parts.isNotEmpty()
             Column(
                 Modifier.fillMaxWidth()
                     .background(Axon.Graphite, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
@@ -458,96 +363,87 @@ private fun CaptureScreen(shot: Bitmap, onClose: () -> Unit, speak: (String) -> 
                         Modifier.fillMaxWidth().heightIn(max = maxPanel).verticalScroll(rememberScrollState())
                             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
                     ) {
-                        if (parts.isNotEmpty() && busy == null) {
-                            CollectedPanel(
-                                parts,
-                                onMove = { i, d -> parts = Collector.move(ctx, i, d) },
-                                onRemove = { i -> parts = Collector.remove(ctx, i) },
-                                onTranslate = {
-                                    val text = Collector.joined(parts)
-                                    val img = selection?.first ?: shot
-                                    selection = img to false
-                                    process(img, false, text)
+                        if (phase == Phase.CHOOSE) ChoosePanel(page)
+                        if (phase == Phase.CONFIRM) ConfirmPanel(page)
+                        if (phase == Phase.TRANSLATED && detail == null) {
+                            PageMenu(
+                                page, lang,
+                                onLang = { lang = it; Translator.setTargetLang(ctx, it) },
+                                onCollectAll = {
+                                    val list = page.regions.filter { it.ru.isNotBlank() }
+                                    list.forEach { parts = Collector.add(ctx, it.ru, page.crop(it)) }
+                                    Toast.makeText(ctx, S("%d baloncuk biriktirildi").format(list.size), Toast.LENGTH_SHORT).show()
                                 },
-                                onClear = { Collector.clear(ctx); parts = emptyList() },
+                                onClose = onClose,
                             )
-                            if (reading != null) { Spacer(Modifier.height(18.dp)); Hairline(); Spacer(Modifier.height(16.dp)) }
                         }
-                        val list = balloons
-                        if (list != null && busy == null) {
-                            if (active == null) {
-                                OrderBar(
-                                    mode = orderMode,
-                                    numbering = numbering,
-                                    done = manualOrder.size, total = list.size,
-                                    onMode = { m ->
-                                        orderMode = m; TextFinder.saveMode(ctx, m)
-                                        if (m == TextFinder.OrderMode.MANUAL) { manualOrder = emptyList(); numbering = true } else numbering = false
+                        if (detail != null) {
+                            Text(
+                                S("← Sayfaya dön"), style = MaterialTheme.typography.labelLarge, color = Axon.Halo,
+                                modifier = Modifier.clickable { closeDetail() }.padding(vertical = 6.dp),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        if (idle || detail != null) {
+                            if (idle && parts.isNotEmpty() && busy == null) {
+                                CollectedPanel(
+                                    parts,
+                                    onMove = { i, d -> parts = Collector.move(ctx, i, d) },
+                                    onRemove = { i -> parts = Collector.remove(ctx, i) },
+                                    onTranslate = {
+                                        val text = Collector.joined(parts)
+                                        val img = selection?.first ?: shot
+                                        selection = img to false
+                                        process(img, false, text)
                                     },
-                                    onFinish = {
-                                        // dokunulmayanlar otomatik sırayla sona eklenir
-                                        val rest = TextFinder.autoOrder(list, rtl = false).map { it.no }.filter { it !in manualOrder }
-                                        manualOrder = manualOrder + rest; numbering = false
+                                    onClear = { Collector.clear(ctx); parts = emptyList() },
+                                )
+                                if (reading != null) { Spacer(Modifier.height(18.dp)); Hairline(); Spacer(Modifier.height(16.dp)) }
+                            }
+                            busy?.let {
+                                Text(it, style = MaterialTheme.typography.bodyMedium, color = Axon.Cendre)
+                                Spacer(Modifier.height(10.dp))
+                                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Axon.Halo, trackColor = Axon.Trait)
+                            }
+                            reading?.let { r ->
+                                ResultPanel(
+                                    r, lang, selection?.first,
+                                    onLang = { lang = it; Translator.setTargetLang(ctx, it) },
+                                    onRetranslate = { text ->
+                                        selection?.let { s ->
+                                            // düzeltme = OCR eğitim örneği (1.0 için)
+                                            if (!s.second) runCatching { app.puzyr.store.Training.save(ctx, s.first, r.ru, text) }
+                                            detail?.let { page.updateRegion(it, text) }
+                                            process(s.first, s.second, text)
+                                        }
                                     },
-                                    onReset = { manualOrder = emptyList(); numbering = true },
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                if (!numbering) BalloonList(
-                                    ordered, balloonTr, aiTr, aiFix, aiState, aiRunning,
-                                    // yapay zeka okumayı düzelttiyse ayrıntı düzeltilmiş metinle açılır
-                                    onOpen = { b -> openBalloon(aiFix[b.no]?.let { b.copy(ru = it) } ?: b) },
-                                    onCollectAll = {
-                                        ordered.forEach { b -> parts = Collector.add(ctx, b.ru, Bitmap.createBitmap(shot, b.rect.left, b.rect.top, b.rect.width(), b.rect.height())) }
-                                        Toast.makeText(ctx, S("%d baloncuk biriktirildi").format(ordered.size), Toast.LENGTH_SHORT).show()
+                                    // yapay zekanın düzeltmesi: eğitim örneği DEĞİL (insan doğrulamadı), sadece yeniden oku
+                                    onUseFix = { text ->
+                                        detail?.let { page.updateRegion(it, text) }
+                                        selection?.let { s -> process(s.first, s.second, text) }
                                     },
+                                    onCollect = { text ->
+                                        if (text.isNotBlank()) {
+                                            parts = Collector.add(ctx, text, selection?.first)
+                                            reading = null; detail = null
+                                            Toast.makeText(ctx, S("%d. parça saklandı. Sonraki sayfada baloncuğa dokun.").format(parts.size), Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    speak = speak,
                                 )
-                            } else {
-                                Text(
-                                    S("← Bütün baloncuklar"), style = MaterialTheme.typography.labelLarge, color = Axon.Halo,
-                                    modifier = Modifier.clickable { active = null; reading = null }.padding(vertical = 6.dp),
-                                )
-                                Spacer(Modifier.height(8.dp))
                             }
                         }
-                        busy?.let {
-                            Text(it, style = MaterialTheme.typography.bodyMedium, color = Axon.Cendre)
-                            Spacer(Modifier.height(10.dp))
-                            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Axon.Halo, trackColor = Axon.Trait)
-                        }
-                        reading?.let { r ->
-                            ResultPanel(
-                                r, lang, selection?.first,
-                                onLang = { lang = it; Translator.setTargetLang(ctx, it) },
-                                onRetranslate = { text ->
-                                    selection?.let { s ->
-                                        // düzeltme = OCR eğitim örneği (1.0 için)
-                                        if (!s.second) runCatching { app.puzyr.store.Training.save(ctx, s.first, r.ru, text) }
-                                        process(s.first, s.second, text)
-                                    }
-                                },
-                                // yapay zekanın düzeltmesi: eğitim örneği DEĞİL (insan doğrulamadı), sadece yeniden oku
-                                onUseFix = { text -> selection?.let { s -> process(s.first, s.second, text) } },
-                                onCollect = { text ->
-                                    if (text.isNotBlank()) {
-                                        parts = Collector.add(ctx, text, selection?.first)
-                                        reading = null
-                                        Toast.makeText(ctx, S("%d. parça saklandı. Sonraki sayfada baloncuğa dokun.").format(parts.size), Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                speak = speak,
-                            )
-                        }
                     }
-                    Hairline()
+                    if (idle) Hairline()
                 }
-                Row(
+                if (idle) Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     GhostButton(S("Kapat"), onClick = onClose)
                     GhostButton(S("Tüm ekran"), onClick = {
-                        start = null; end = null
-                        findAll()
+                        start = null; end = null; reading = null; selection = null
+                        page.choose()
                     }, enabled = busy == null)
                     PrimaryButton(S("Çevir"), onClick = {
                         cropFromView()?.let { selection = it to false; process(it, false) }
@@ -755,108 +651,6 @@ private fun circled(n: Int): String = if (n in 1..20) ('①'.code + n - 1).toCha
 @Composable
 private fun Label(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = Axon.Cendre, modifier = modifier)
-}
-
-/** Aynı sayfa tekrar açılınca yapay zekaya yeniden sorulmasın (dil + baloncuklar → çeviriler, kaynak). */
-private val balloonAiCache = mutableMapOf<String, app.puzyr.ai.Notes.Balloons>()
-
-/** Tüm ekranda bulunan baloncuklar: numara, Rusça, çeviri. Dokun → ayrıntı. */
-@Composable
-private fun BalloonList(
-    list: List<Balloon>,
-    tr: Map<Int, String>,
-    ai: Map<Int, String>,
-    fix: Map<Int, String>,
-    aiState: String?,
-    aiRunning: Boolean,
-    onOpen: (Balloon) -> Unit,
-    onCollectAll: () -> Unit,
-) {
-    val t = MaterialTheme.typography
-    Label(S("Bulunan baloncuklar · %d · ayrıntı için dokun").format(list.size))
-    aiState?.let {
-        Spacer(Modifier.height(4.dp))
-        Text(it, style = t.labelMedium, color = if (ai.isNotEmpty()) Axon.Halo else Axon.Cendre)
-        if (aiRunning) {
-            Spacer(Modifier.height(4.dp))
-            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Axon.Halo, trackColor = Axon.Trait)
-        }
-    }
-    Spacer(Modifier.height(6.dp))
-    list.forEachIndexed { i, b ->
-        if (i > 0) Hairline()
-        Row(
-            Modifier.fillMaxWidth().clickable { onOpen(b) }.padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text((i + 1).toString(), style = t.titleMedium, color = Axon.Halo, modifier = Modifier.width(22.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                val line = ai[b.no] ?: tr[b.no]
-                Text(line ?: S("Çevriliyor…"), style = t.bodyMedium, color = if (line != null) Axon.Encre else Axon.Cendre)
-                // yapay zeka uyarladıysa makine çevirisi küçük, altta
-                if (ai[b.no] != null && tr[b.no] != null && tr[b.no] != ai[b.no])
-                    Text(S("Makine: %s").format(tr[b.no]), style = t.bodySmall, color = Axon.Cendre)
-                val f = fix[b.no]
-                if (f != null) {
-                    Text(f, style = t.bodySmall, color = Axon.Encre, maxLines = 3)
-                    Text(S("Okunan: %s · yapay zeka düzeltti").format(b.ru), style = t.bodySmall, color = Axon.Cendre, maxLines = 3)
-                } else Text(b.ru, style = t.bodySmall, color = Axon.Cendre, maxLines = 3)
-            }
-        }
-    }
-    Spacer(Modifier.height(10.dp))
-    GhostButton(S("Hepsini sırayla biriktir"), onClick = onCollectAll, modifier = Modifier.fillMaxWidth())
-}
-
-/** Sıra seçimi: Otomatik · Sağdan sola · Elle. Elle seçilince kullanıcı baloncuklara dokunarak numaralar. */
-@Composable
-private fun OrderBar(
-    mode: TextFinder.OrderMode,
-    numbering: Boolean,
-    done: Int,
-    total: Int,
-    onMode: (TextFinder.OrderMode) -> Unit,
-    onFinish: () -> Unit,
-    onReset: () -> Unit,
-) {
-    val t = MaterialTheme.typography
-    Label(S("Sıra numaraları"))
-    Spacer(Modifier.height(6.dp))
-    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-    androidx.compose.foundation.layout.FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        TextFinder.OrderMode.entries.forEach { m ->
-            val sel = m == mode
-            val shape = RoundedCornerShape(8.dp)
-            Text(
-                S(m.label), style = t.labelLarge,
-                color = if (sel) Axon.Vide else Axon.Encre,
-                modifier = Modifier
-                    .background(if (sel) Axon.Halo else Axon.Graphite, shape)
-                    .border(1.dp, if (sel) Axon.Halo else Axon.Trait, shape)
-                    .clickable { onMode(m) }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-            )
-        }
-    }
-    if (mode == TextFinder.OrderMode.MANUAL) {
-        Spacer(Modifier.height(10.dp))
-        if (numbering) {
-            Text(
-                S("Okuma sırasına göre ekrandaki baloncuklara dokun (%d/%d). Yanlış dokunduysan aynı baloncuğa tekrar dokun.").format(done, total),
-                style = t.bodySmall, color = Axon.Cendre,
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GhostButton(S("Sıfırla"), onClick = onReset)
-                PrimaryButton(S("Bitti"), onClick = onFinish, modifier = Modifier.weight(1f))
-            }
-        } else {
-            GhostButton(S("Yeniden numarala"), onClick = onReset)
-        }
-    }
 }
 
 /** Notlar kutusu: önce geçmişe bakar (token harcamaz), yoksa düğmeyle ya da otomatik ister. */

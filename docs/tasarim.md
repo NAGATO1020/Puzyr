@@ -127,3 +127,9 @@ argo, kültürel, ses efekti) · kelime kartları · sesli okuma (telefonun Rus�
 - Koruma `PageText.acceptFix` (uydurmaya karşı): kelime sayısı en çok 2 değişir; okunan ve sözlükte olan kelimelerin %80'i kalmalı; yeni her kelime sözlükte olmalı ve okunan bir kelimeye (ya da yan yana iki parçaya) en çok uzunluğun 1/3'ü kadar harf farkıyla yakın olmalı. Geçmezse düzeltme gösterilmez.
 - Ekranda: tek cümlede "Yapay zeka okumayı düzeltti" + "Düzeltilmiş metni kullan" (yeniden okur, OCR eğitim örneği olarak KAYDEDİLMEZ: insan doğrulamadı). Baloncuk listesinde düzeltilmiş Rusça + "Okunan: … · yapay zeka düzeltti"; dokununca ayrıntı düzeltilmiş metinle açılır.
 - Ölçülmedi: bulut anahtarı sadece telefonda; telefonda denenecek.
+
+### 0.9.2 — Gemini yavaş / hep Gemma'ya geçiyordu
+- Neden: `gemini-flash-latest` artık Gemini 3.x Flash'a gidiyor; bu modeller varsayılan olarak düşünür, eskiden gönderilen `thinkingBudget: 0`'ı tanımıyor ve düşünme kelimeleri `maxOutputTokens`'tan düşüyor (Google belgesi). Tek cümlede 320 kelimelik hak düşünmeye gidince cevap boş/yarım geliyor, kalıba uymadığı için Gemma'ya geçiliyordu.
+- Çözüm: `thinkingConfig.thinkingLevel = "low"` (bütün Flash modellerinde var; "minimal" 3.8-flash'ta yok), cevap hakkına +2048 düşünme payı, düşünce parçaları cevaba karışmaz, boş cevapta neden (`finishReason`) yazılır. Model seviyeyi tanımazsa (HTTP 400, eski 2.5) ayarsız bir kez daha denenir.
+- Bir kaynak olmayınca sonraki denenirken nedeni ekranda: "Gemma 3n · Google Gemini olmadı: …".
+- Telefonda ölçülmedi (anahtar telefonda).

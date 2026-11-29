@@ -175,9 +175,12 @@ object Notes {
         val list = sources(ctx)
         if (list.isEmpty()) error("Yapay zeka kaynağı yok. Ana ekran › Yapay zeka: modeli indir ya da bir anahtar gir.")
         var last: Throwable? = null
+        var lastLabel: String? = null
         for (s in list) {
             val lb = label(ctx, s)
-            onTry(lb)
+            // önceki kaynak olmadıysa nedeni de görünsün ("Gemma 3n · Google Gemini olmadı: …")
+            onTry(if (last != null && lastLabel != null) "$lb · $lastLabel olmadı: ${last.message.orEmpty().take(60)}" else lb)
+            lastLabel = lb
             // Qwen İngilizce yazar (ML Kit çevirir); Gemma ve bulut modelleri doğrudan hedef dilde
             val out = if (s == "local" && !LocalLlm.selected(ctx).direct) "en" else lang
             val r = runCatching {

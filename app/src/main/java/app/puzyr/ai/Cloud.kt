@@ -39,16 +39,41 @@ object Cloud {
             }
         }
 
+    /**
+     * Yeni Gemini modelleri (3.x, gemini-flash-latest) varsayılan olarak düşünür; düşünme tamamen kapatılamıyor ve
+     * düşünme kelimeleri maxOutputTokens'tan düşüyor. Eskiden thinkingBudget: 0 gönderiliyordu: yeni modeller bunu
+     * tanımıyor, düşünme 320 kelimelik hakkı yiyince cevap boş/yarım geliyor, uygulama Gemma'ya geçiyordu.
+     * Şimdi: düşünme seviyesi "low" (en hızlı, bütün Flash modellerinde var) + düşünme için ayrıca pay.
+     * Model düşünme seviyesini tanımıyorsa (eski 2.5) ayarsız bir kez daha denenir.
+     */
     private fun gemini(key: String, model: String, system: String, user: String, maxTokens: Int): String {
-        val body = JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
-            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", user)))))
-            .put("generationConfig", JSONObject().put("temperature", 0.3).put("maxOutputTokens", maxTokens)
-                .put("thinkingConfig", JSONObject().put("thinkingBudget", 0)))
-        val r = post("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent", body, mapOf("x-goog-api-key" to key))
-        val parts = r.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
-        return (0 until parts.length()).joinToString("") { parts.getJSONObject(it).optString("text") }.trim()
+        fun body(thinking: Boolean): JSONObject {
+            val gen = JSONObject().put("temperature", 0.3).put("maxOutputTokens", maxTokens + THINK_ROOM)
+            if (thinking) gen.put("thinkingConfig", JSONObject().put("thinkingLevel", "low"))
+            return JSONObject()
+                .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
+                .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", user)))))
+                .put("generationConfig", gen)
+        }
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+        val headers = mapOf("x-goog-api-key" to key)
+        val r = try {
+            post(url, body(true), headers)
+        } catch (e: IllegalStateException) {
+            if (e.message?.startsWith("HTTP 400") == true && e.message!!.contains("think", ignoreCase = true)) post(url, body(false), headers)
+            else throw e
+        }
+        val cand = r.getJSONArray("candidates").getJSONObject(0)
+        val parts = cand.optJSONObject("content")?.optJSONArray("parts")
+        // düşünce parçaları ("thought": true) cevaba karışmasın
+        val text = if (parts == null) "" else (0 until parts.length()).map { parts.getJSONObject(it) }
+            .filterNot { it.optBoolean("thought") }.joinToString("") { it.optString("text") }.trim()
+        if (text.isBlank()) error("Gemini boş cevap verdi (${cand.optString("finishReason", "?")})")
+        return text
     }
+
+    /** Gemini'nin düşünmesi için cevap hakkına eklenen pay (düşünme kelimeleri de maxOutputTokens'tan düşer). */
+    private const val THINK_ROOM = 2048
 
     private fun openAi(url: String, key: String, model: String, system: String, user: String, maxTokens: Int): String {
         val body = JSONObject().put("model", model).put("temperature", 0.3).put("max_tokens", maxTokens)

@@ -12,7 +12,9 @@ class I18nTest {
         "Elle · ben seçeyim", "Geri dön", "Onayla", "Otomatik · uygulama bulsun", "Sayfaya dön", "Sil",
         "Yazı bulunamadı. Kutuyu sen çizebilirsin.", "Yazılar nasıl seçilsin?", "Yeniden çevir", "kutu", "serbest",
         "Çeviri yapılamadı ya da yazı bulunamadı.", "Çevrilmiş sayfa · ayrıntı için alana dokun", "← Sayfaya dön",
-        "Kayıtlı sayfalar", "Çevirmek istediğin yazının etrafını çiz", "Çevrilen sayfalar telefonda saklanır; son açılışından 10 gün sonra kendiliğinden silinir.",
+        "Kayıtlı sayfalar", "Çevirmek istediğin yazının etrafını çiz", "OCR motoru",
+        "Yazıyı hangi motor okusun? PaddleOCR (Apache 2.0) daha doğru okur; sorun çıkarsa Tesseract.",
+        "Eğitilmiş bir PaddleOCR okuma modeli (.onnx) yükleyebilirsin.", "Çevrilen sayfalar telefonda saklanır; son açılışından 10 gün sonra kendiliğinden silinir.",
         "%d sayfa kayıtlı.", "Hepsini sil", "Silmek için bir daha dokun",
     )
 

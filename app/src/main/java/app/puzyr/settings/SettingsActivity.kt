@@ -117,6 +117,7 @@ private fun SettingsScreen(onBack: () -> Unit) {
     var models by remember { mutableStateOf<String?>(null) }
     var ocrSize by remember { mutableStateOf(Ocr.customModelSize(ctx)) }
     var ocrMsg by remember { mutableStateOf<String?>(null) }
+    var ocrEngine by remember { mutableStateOf(Ocr.engine(ctx)) }
     val ocrPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             ocrMsg = S("Model deneniyor…")
@@ -255,7 +256,20 @@ private fun SettingsScreen(onBack: () -> Unit) {
                 })
                 models?.let { Text(it, style = t.bodySmall, color = Axon.Cendre) }
             }
-            SettingCard(S("OCR modeli"), S("Çizgi roman yazısıyla eğitilmiş bir Tesseract modeli (.traineddata) yükleyebilirsin.")) {
+            SettingCard(S("OCR motoru"), S("Yazıyı hangi motor okusun? PaddleOCR (Apache 2.0) daha doğru okur; sorun çıkarsa Tesseract.")) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    app.puzyr.ocr.Engine.entries.forEach { e ->
+                        OptionChip(if (e == app.puzyr.ocr.Engine.PADDLE) "PaddleOCR" else "Tesseract", selected = ocrEngine == e) {
+                            ocrEngine = e; Ocr.setEngine(ctx, e); ocrSize = Ocr.customModelSize(ctx); ocrMsg = null
+                        }
+                    }
+                }
+            }
+            SettingCard(
+                S("OCR modeli"),
+                if (ocrEngine == app.puzyr.ocr.Engine.PADDLE) S("Eğitilmiş bir PaddleOCR okuma modeli (.onnx) yükleyebilirsin.")
+                else S("Çizgi roman yazısıyla eğitilmiş bir Tesseract modeli (.traineddata) yükleyebilirsin."),
+            ) {
                 Text(
                     ocrSize?.let { S("Kendi modelin kullanılıyor (%d MB).").format(it / 1_000_000) } ?: S("Uygulamanın varsayılan modeli kullanılıyor."),
                     style = t.bodyMedium, color = Axon.Halo,

@@ -206,6 +206,10 @@ private val EN: Map<String, String> = mapOf(
     "%s sil (%s boşalt)" to "Delete %s (free %s)", "Modeli sil (%s boşalt)" to "Delete model (free %s)",
     "İndirme reddedildi (%d): anahtar yanlış ya da lisans henüz kabul edilmedi." to "Download refused (%d): wrong key or license not accepted yet.",
     // sayfa çevirisi
+    "OCR motoru" to "OCR engine",
+    "Yazıyı hangi motor okusun? PaddleOCR (Apache 2.0) daha doğru okur; sorun çıkarsa Tesseract." to
+        "Which engine should read the text? PaddleOCR (Apache 2.0) is more accurate; use Tesseract if there is a problem.",
+    "Eğitilmiş bir PaddleOCR okuma modeli (.onnx) yükleyebilirsin." to "You can load a trained PaddleOCR reading model (.onnx).",
     "Çevirmek istediğin yazının etrafını çiz" to "Draw around the text you want to translate",
     "%d alan seçildi" to "%d areas selected", "Alanları sırayla çiz, sonra baloncuğa dokun." to "Draw the areas in order, then tap the bubble.",
     "Dön: sürükle = yeni alan, uzun bas = sil." to "Back on the page: drag = new area, long press = delete.",
@@ -390,6 +394,10 @@ private val FR: Map<String, String> = mapOf(
     "%s sil (%s boşalt)" to "Supprimer %s (libère %s)", "Modeli sil (%s boşalt)" to "Supprimer le modèle (libère %s)",
     "İndirme reddedildi (%d): anahtar yanlış ya da lisans henüz kabul edilmedi." to "Téléchargement refusé (%d) : clé incorrecte ou licence pas encore acceptée.",
     // sayfa çevirisi
+    "OCR motoru" to "Moteur OCR",
+    "Yazıyı hangi motor okusun? PaddleOCR (Apache 2.0) daha doğru okur; sorun çıkarsa Tesseract." to
+        "Quel moteur doit lire le texte ? PaddleOCR (Apache 2.0) est plus précis ; en cas de problème, Tesseract.",
+    "Eğitilmiş bir PaddleOCR okuma modeli (.onnx) yükleyebilirsin." to "Tu peux charger un modèle de lecture PaddleOCR entraîné (.onnx).",
     "Çevirmek istediğin yazının etrafını çiz" to "Entoure le texte que tu veux traduire",
     "%d alan seçildi" to "%d zones sélectionnées", "Alanları sırayla çiz, sonra baloncuğa dokun." to "Dessine les zones dans l'ordre, puis touche la bulle.",
     "Dön: sürükle = yeni alan, uzun bas = sil." to "Retour sur la page : glisser = nouvelle zone, appui long = supprimer.",

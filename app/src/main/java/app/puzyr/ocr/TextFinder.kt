@@ -90,6 +90,11 @@ object TextFinder {
     fun saveMode(ctx: Context, m: OrderMode) =
         ctx.getSharedPreferences("puzyr", Context.MODE_PRIVATE).edit().putString("orderMode", m.key).apply()
 
+    /** Bulunan baloncuklar seçim alanlarına (numara = kimlik). */
+    fun toRegions(list: List<Balloon>): List<Region> = list.map {
+        Region(it.no, RegionKind.BOX, PageText.Box(it.rect.left, it.rect.top, it.rect.right, it.rect.bottom), ru = it.ru, confidence = it.confidence)
+    }
+
     /** Otomatik sıra: satır satır yukarıdan aşağı; satır içinde soldan sağa ya da sağdan sola. */
     fun autoOrder(list: List<Balloon>, rtl: Boolean): List<Balloon> =
         Regions.rows(list, rtl) { PageText.Box(it.rect.left, it.rect.top, it.rect.right, it.rect.bottom) }

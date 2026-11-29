@@ -24,6 +24,7 @@ object PaddleEngine {
 
     private fun session(model: Any): OrtSession = OrtSession.SessionOptions().use { o ->
         o.setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
+        o.addConfigEntry("session.intra_op.allow_spinning", "0") // boşta pil harcamasın
         if (model is File) env.createSession(model.absolutePath, o) else env.createSession(model as ByteArray, o)
     }
 
@@ -31,10 +32,14 @@ object PaddleEngine {
 
     private fun runner(s: OrtSession) = Runner { input, shape ->
         OnnxTensor.createTensor(env, FloatBuffer.wrap(input), shape).use { t ->
-            s.run(mapOf(s.inputNames.first() to t)).use { r ->
-                val o = r.get(0) as OnnxTensor
-                val buf = o.floatBuffer
-                FloatArray(buf.remaining()).also { buf.get(it) } to o.info.shape
+            // çalışma sonrası ara bellek geri verilir (uygulama arka planda uzun süre açık kalıyor)
+            OrtSession.RunOptions().use { options ->
+                options.addRunConfigEntry("memory.enable_memory_arena_shrinkage", "cpu:0")
+                s.run(mapOf(s.inputNames.first() to t), options).use { r ->
+                    val o = r.get(0) as OnnxTensor
+                    val buf = o.floatBuffer
+                    FloatArray(buf.remaining()).also { buf.get(it) } to o.info.shape
+                }
             }
         }
     }
@@ -44,12 +49,20 @@ object PaddleEngine {
     fun pipeline(ctx: Context): PaddlePipeline {
         open?.let { return it.pipeline }
         val det = session(asset(ctx, "det.onnx"))
-        val custom = customFile(ctx)
-        // bozuk kendi model: uygulamadakine dön
-        val rec = (if (custom.exists()) runCatching { session(custom) }.getOrNull() else null) ?: session(asset(ctx, "rec.onnx"))
-        val p = PaddlePipeline(runner(det), runner(rec), chars(ctx), minWidth(rec))
-        open = Open(det, rec, p)
-        return p
+        var rec: OrtSession? = null
+        try {
+            val custom = customFile(ctx)
+            // bozuk kendi model: uygulamadakine dön
+            val r = (if (custom.exists()) runCatching { session(custom) }.getOrNull() else null) ?: session(asset(ctx, "rec.onnx"))
+            rec = r
+            val p = PaddlePipeline(runner(det), runner(r), chars(ctx), minWidth(r))
+            open = Open(det, r, p)
+            return p
+        } catch (e: Throwable) {
+            // yarım kalan oturumlar sızmasın
+            runCatching { rec?.close() }; runCatching { det.close() }
+            throw e
+        }
     }
 
     fun image(b: Bitmap): Img {
@@ -63,9 +76,12 @@ object PaddleEngine {
     fun check(ctx: Context, file: File) {
         val n = chars(ctx).size
         session(file).use { s ->
-            val shape = longArrayOf(1, 3, Rec.HEIGHT.toLong(), 320)
-            val (_, out) = runner(s).run(FloatArray(3 * Rec.HEIGHT * 320), shape)
-            check(validClasses(out.last(), n)) { "Model bu uygulamanın karakter listesine uymuyor" }
+            // gerçek kullanımdaki genişliklerde dene: sabit genişlikli model burada elenir
+            for (width in listOf(minWidth(s), 960)) {
+                val shape = longArrayOf(1, 3, Rec.HEIGHT.toLong(), width.toLong())
+                val (_, out) = runner(s).run(FloatArray(3 * Rec.HEIGHT * width), shape)
+                check(validClasses(out.last(), n)) { "Model bu uygulamanın karakter listesine uymuyor" }
+            }
         }
     }
 

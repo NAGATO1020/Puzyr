@@ -55,7 +55,7 @@ object TextFinder {
             )
             if (c.width() < 12 || c.height() < 12) return@forEachIndexed
             val crop = Bitmap.createBitmap(shot, c.left, c.top, c.width(), c.height())
-            val o = runCatching { Ocr.read(ctx, crop, fullScreen = false) }.getOrNull()
+            val o = runCatching { Ocr.readTesseract(ctx, crop, fullScreen = false) }.getOrNull()
             crop.recycle()
             if (o != null) out += c to o
         }

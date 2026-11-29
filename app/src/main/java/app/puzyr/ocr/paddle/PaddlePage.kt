@@ -10,6 +10,15 @@ import kotlin.math.roundToInt
  * sözlük düzeltmesi puanı düşürdüğü için yok).
  */
 object PaddlePage {
+    private const val AREA_MIN_CONFIDENCE = 0.5f
+
+    /**
+     * Satır bulunamayan alanın tamamını okuma sonucu: Kiril harfi ve yeterli güven yoksa yok sayılır (çizimden
+     * uydurulan yazı sayfaya yazılmasın).
+     */
+    fun areaFallback(line: PaddlePipeline.Line): PaddlePipeline.Line? =
+        line.takeIf { it.confidence >= AREA_MIN_CONFIDENCE && it.text.any { c -> c in 'А'..'я' || c == 'Ё' || c == 'ё' } }
+
     /** Dönüş: (baloncuk kutusu, (metin, güven 0..100)), okuma sırasıyla. [known]: sözlük sorgusu. */
     fun balloons(lines: List<PaddlePipeline.Line>, known: (String) -> Boolean): List<Pair<PageText.Box, Pair<String, Int>>> {
         val groups = PageText.group(lines.map { it.box })

@@ -11,6 +11,7 @@ import kotlin.math.roundToInt
 object DetPost {
     private const val MIN_SIDE = 64
     private const val MAX_SIDE = 4000
+    private const val MAX_PIXELS = 4_000_000f
     private const val THRESH = 0.3f
     private const val BOX_THRESH = 0.6f
     private const val UNCLIP = 1.5f
@@ -24,6 +25,9 @@ object DetPost {
     fun input(img: Img): Pair<FloatArray, IntArray> {
         var ratio = if (minOf(img.w, img.h) < MIN_SIDE) MIN_SIDE.toFloat() / minOf(img.w, img.h) else 1f
         if (maxOf(img.w, img.h) * ratio > MAX_SIDE) ratio = MAX_SIDE.toFloat() / maxOf(img.w, img.h)
+        // bellek sınırı (hız için değil): ~4 MP üstü küçültülür; ölçülen 921×2048 etkilenmez
+        val pixels = img.w.toFloat() * img.h * ratio * ratio
+        if (pixels > MAX_PIXELS) ratio *= kotlin.math.sqrt(MAX_PIXELS / pixels)
         fun side(v: Int) = maxOf((((v * ratio).toInt()) / 32f).roundToInt() * 32, 32).coerceAtMost(MAX_SIDE / 32 * 32)
         val w = side(img.w); val h = side(img.h)
         val out = FloatArray(3 * w * h)

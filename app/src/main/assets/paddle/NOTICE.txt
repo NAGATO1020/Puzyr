@@ -1,0 +1,5 @@
+PaddleOCR modelleri (PP-OCRv5_mobile_det, eslav_PP-OCRv5_mobile_rec), ONNX bicimine cevrilmis.
+Kaynak: https://github.com/PaddlePaddle/PaddleOCR
+Telif: PaddlePaddle Authors. Lisans: Apache License 2.0
+https://www.apache.org/licenses/LICENSE-2.0
+Degisiklik: Paddle bicimi ONNX bicimine cevrildi (scripts/paddle-export.py).

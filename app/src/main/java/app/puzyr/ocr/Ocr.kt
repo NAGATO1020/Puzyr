@@ -101,8 +101,11 @@ object Ocr {
             check(tmp.length() > 1_000_000) { "Bu bir OCR modeli değil (dosya çok küçük)" }
             runCatching { PaddleEngine.check(ctx, tmp) }.getOrElse { error("Bu dosya bir PaddleOCR okuma modeli (.onnx) değil") }
             val dst = PaddleEngine.customFile(ctx).apply { parentFile?.mkdirs() }
-            tmp.copyTo(dst, overwrite = true)
+            // yarım kalan kopya çalışan modeli bozmasın: yanına yaz, sonra adını değiştir
+            val next = File(dst.path + ".tmp")
+            tmp.copyTo(next, overwrite = true)
             PaddleEngine.close()
+            check(next.renameTo(dst)) { "Model kaydedilemedi" }
             return dst.length()
         } finally {
             tmp.delete()
@@ -151,7 +154,7 @@ object Ocr {
             val p = PaddleEngine.pipeline(ctx)
             val img = PaddleEngine.image(src)
             var lines = p.lines(img)
-            if (lines.isEmpty() && !fullScreen) lines = listOf(p.line(img)).filter { it.text.isNotBlank() }
+            if (lines.isEmpty() && !fullScreen) lines = listOfNotNull(PaddlePage.areaFallback(p.line(img)))
             val raw = if (fullScreen) PaddlePage.balloons(lines) { Dictionary.known(it) }.joinToString("\n") { it.second.first }
             else lines.joinToString("\n") { it.text }
             val confidence = if (lines.isEmpty()) 0 else (lines.map { it.confidence }.average() * 100).toInt()
@@ -159,7 +162,8 @@ object Ocr {
         }
     }
 
-    private suspend fun readTesseract(ctx: Context, src: Bitmap, fullScreen: Boolean): OcrResult = withContext(Dispatchers.Default) {
+    /** Doğrudan Tesseract (yedek yol PaddleOCR'ı yeniden denemesin). */
+    internal suspend fun readTesseract(ctx: Context, src: Bitmap, fullScreen: Boolean): OcrResult = withContext(Dispatchers.Default) {
         lock.withLock {
             val t = tesseract(ctx)
             val base = if (fullScreen && FULL_TRIM) trim(src) else src

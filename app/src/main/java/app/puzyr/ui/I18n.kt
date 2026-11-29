@@ -205,6 +205,20 @@ private val EN: Map<String, String> = mapOf(
     "Hugging Face anahtarı (hf_…)" to "Hugging Face key (hf_…)", "Lisansı aç" to "Open license",
     "%s sil (%s boşalt)" to "Delete %s (free %s)", "Modeli sil (%s boşalt)" to "Delete model (free %s)",
     "İndirme reddedildi (%d): anahtar yanlış ya da lisans henüz kabul edilmedi." to "Download refused (%d): wrong key or license not accepted yet.",
+    // sayfa çevirisi
+    "%d alan seçildi" to "%d areas selected", "Alanları sırayla çiz, sonra baloncuğa dokun." to "Draw the areas in order, then tap the bubble.",
+    "Dön: sürükle = yeni alan, uzun bas = sil." to "Back on the page: drag = new area, long press = delete.",
+    "Elle · ben seçeyim" to "Manual · I'll select", "Geri dön" to "Back", "Onayla" to "Confirm",
+    "Otomatik · uygulama bulsun" to "Automatic · let the app find them", "Sayfaya dön" to "Back to page", "Sil" to "Delete",
+    "Yazı bulunamadı. Kutuyu sen çizebilirsin." to "No text found. You can draw the box yourself.",
+    "Yazılar nasıl seçilsin?" to "How should the text be selected?", "Yeniden çevir" to "Translate again",
+    "kutu" to "box", "serbest" to "freehand",
+    "Çeviri yapılamadı ya da yazı bulunamadı." to "Translation failed or no text was found.",
+    "Çevrilmiş sayfa · ayrıntı için alana dokun" to "Translated page · tap an area for details", "← Sayfaya dön" to "← Back to page",
+    "Kayıtlı sayfalar" to "Saved pages",
+    "Çevrilen sayfalar telefonda saklanır; son açılışından 10 gün sonra kendiliğinden silinir." to
+        "Translated pages are kept on the phone and deleted automatically 10 days after you last open them.",
+    "%d sayfa kayıtlı." to "%d pages saved.", "Hepsini sil" to "Delete all", "Silmek için bir daha dokun" to "Tap again to delete",
 )
 
 private val FR: Map<String, String> = mapOf(
@@ -374,4 +388,18 @@ private val FR: Map<String, String> = mapOf(
     "Hugging Face anahtarı (hf_…)" to "Clé Hugging Face (hf_…)", "Lisansı aç" to "Ouvrir la licence",
     "%s sil (%s boşalt)" to "Supprimer %s (libère %s)", "Modeli sil (%s boşalt)" to "Supprimer le modèle (libère %s)",
     "İndirme reddedildi (%d): anahtar yanlış ya da lisans henüz kabul edilmedi." to "Téléchargement refusé (%d) : clé incorrecte ou licence pas encore acceptée.",
+    // sayfa çevirisi
+    "%d alan seçildi" to "%d zones sélectionnées", "Alanları sırayla çiz, sonra baloncuğa dokun." to "Dessine les zones dans l'ordre, puis touche la bulle.",
+    "Dön: sürükle = yeni alan, uzun bas = sil." to "Retour sur la page : glisser = nouvelle zone, appui long = supprimer.",
+    "Elle · ben seçeyim" to "Manuel · je sélectionne", "Geri dön" to "Retour", "Onayla" to "Confirmer",
+    "Otomatik · uygulama bulsun" to "Automatique · l'appli trouve", "Sayfaya dön" to "Revenir à la page", "Sil" to "Supprimer",
+    "Yazı bulunamadı. Kutuyu sen çizebilirsin." to "Aucun texte trouvé. Tu peux dessiner la zone toi-même.",
+    "Yazılar nasıl seçilsin?" to "Comment sélectionner les textes ?", "Yeniden çevir" to "Retraduire",
+    "kutu" to "cadre", "serbest" to "main levée",
+    "Çeviri yapılamadı ya da yazı bulunamadı." to "La traduction a échoué ou aucun texte n'a été trouvé.",
+    "Çevrilmiş sayfa · ayrıntı için alana dokun" to "Page traduite · touche une zone pour les détails", "← Sayfaya dön" to "← Revenir à la page",
+    "Kayıtlı sayfalar" to "Pages enregistrées",
+    "Çevrilen sayfalar telefonda saklanır; son açılışından 10 gün sonra kendiliğinden silinir." to
+        "Les pages traduites restent sur le téléphone et sont supprimées automatiquement 10 jours après leur dernière ouverture.",
+    "%d sayfa kayıtlı." to "%d pages enregistrées.", "Hepsini sil" to "Tout supprimer", "Silmek için bir daha dokun" to "Touche encore pour supprimer",
 )

@@ -10,6 +10,8 @@ package app.puzyr.translate
  */
 object Phonetics {
     const val STRESS = "ˈ"
+    /** Vurgusu olmayan kelime (edat, ek): bütün sesliler zayıflar. */
+    const val UNSTRESSED = -2
     private const val VOWELS = "аеёиоуыэюя"
     private val VOICED = mapOf('б' to 'п', 'в' to 'ф', 'г' to 'к', 'д' to 'т', 'ж' to 'ш', 'з' to 'с')
     private val VOICELESS = VOICED.entries.associate { it.value to it.key }
@@ -39,16 +41,17 @@ object Phonetics {
         val lower = word.lowercase()
         irregular[lower]?.let { spelled ->
             // yazıldığı gibi okunur: ayrıca düzensizlik arama
-            return fromLetters(letters(spelled.replace("'", ""), spelled.indexOf('\'') - 1), reduceFinalE = false)
+            return fromLetters(letters(spelled.replace("'", ""), spelled.indexOf('\'') - 1), reduceFinalE = false, known = true)
         }
         val at = when {
+            stress == UNSTRESSED -> -1
+            'ё' in lower -> lower.indexOf('ё') // ё her zaman vurgulu
             stress in lower.indices && lower[stress] in VOWELS -> stress
-            'ё' in lower -> lower.indexOf('ё')
             else -> lower.indices.filter { lower[it] in VOWELS }.singleOrNull() ?: -1
         }
         val l = letters(lower, at)
         spelling(lower, l)
-        return fromLetters(l, reduceFinalE = true)
+        return fromLetters(l, reduceFinalE = stress != UNSTRESSED, known = stress == UNSTRESSED || l.any { it.stressed })
     }
 
     private fun letters(w: String, stress: Int) = w.mapIndexed { i, c -> Letter(c, i == stress) }.toMutableList()
@@ -79,10 +82,10 @@ object Phonetics {
         replace("дц", "ц"); replace("тц", "ц"); replace("гк", "хк"); replace("гч", "хч")
     }
 
-    private fun fromLetters(l: List<Letter>, reduceFinalE: Boolean): String {
+    private fun fromLetters(l: List<Letter>, reduceFinalE: Boolean, known: Boolean): String {
         voicing(l)
-        val known = l.any { it.stressed }
-        val first = l.indexOfFirst { it.stressed }
+        // vurgulu ses yoksa (UNSTRESSED) bütün sesliler vurgudan önce sayılır
+        val first = l.indexOfFirst { it.stressed }.let { if (it < 0) l.size else it }
         val out = StringBuilder()
         // vurgu işareti hecenin başına: son ünlüden sonraki ilk sesten önce
         var syllable = 0

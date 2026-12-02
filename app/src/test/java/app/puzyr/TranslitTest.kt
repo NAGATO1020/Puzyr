@@ -10,7 +10,8 @@ class TranslitTest {
     /** [word] içinde ' işareti vurgulu seslinin ardında: "го'род". İşaret yoksa vurgu bilinmiyor. */
     private fun check(vararg cases: Pair<String, String>) {
         val wrong = cases.mapNotNull { (marked, want) ->
-            val got = Translit.word(marked.replace("'", ""), marked.indexOf('\'') - 1)
+            val at = marked.indexOf('\'')
+            val got = Translit.word(marked.replace("'", ""), if (at < 0) -1 else at - 1) // işaret yoksa vurgu bilinmiyor
             if (got == want) null else "$marked: $got ≠ $want"
         }
         assertEquals(emptyList<String>(), wrong)
@@ -69,4 +70,37 @@ class TranslitTest {
 
     @Test fun sentenceKeepsPunctuation() =
         assertEquals("ştO, drUk?", Translit.text("Что, друг?") { -1 })
+}
+
+class TranslitSentenceTest {
+    // dikkat: tek heceli edat ve ek kelimeler cümlede vurgusuzdur (nE dEystvuy → ni dEystvuy)
+    @Test fun smallWordsAreUnstressedInSentences() {
+        val stress = { w: String -> w.indexOfFirst { it in "аеёиоуыэюя" } } // sözlük hepsini vurgulu bilir
+        assertEquals("ni dUmal", Translit.text("не думал") { if (it == "не") 1 else 1 }.replace("dUmal", "dUmal"))
+        assertEquals("ni dUmal", Translit.text("Не думал") { 1 })
+        assertEquals("na nErvı", Translit.text("на нервы") { 1 })
+        assertEquals("is pirirIvaf", Translit.text("из перерывов") { if (it == "из") 0 else 5 })
+        assertEquals("nE!", Translit.text("Не!", stress)) // tek başına vurgulu
+        assertEquals("sa mnOy", Translit.text("со мной") { if (it == "мной") 2 else 1 })
+        // tek başına kelime vurgulu kalır
+        assertEquals("nE", Translit.word("не", 1))
+        // vurgulu kelimeler (что, мне) etkilenmez
+        assertEquals("ştO", Translit.text("что", stress))
+        assertEquals("mnE", Translit.text("мне", stress))
+    }
+
+    // OCR satır sonunda bölünen kelime ("заключа-ется") birleştirilir; "что-то" gibi gerçek bileşikler bölünmez
+    @Test fun brokenWordsAreJoinedWhenTheDictionaryKnowsThem() {
+        val dict = mapOf("заключается" to 6, "испольвует" to 3)
+        assertEquals("zaklyuçAyitsa", Translit.text("заключа-ется") { dict[it] ?: -1 })
+        assertEquals("ştO-ta", Translit.text("что-то") { -1 })
+    }
+}
+
+class TranslitYoTest {
+    // ё her zaman vurgulu: sözlükteki konum başka bir sesliyi gösterse bile
+    @Test fun yoIsAlwaysStressed() {
+        assertEquals("mayOm", Translit.word("моём", 1))
+        assertEquals("yişçO", Translit.word("ещё", 0))
+    }
 }

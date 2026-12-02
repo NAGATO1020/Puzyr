@@ -41,7 +41,25 @@ object Translit {
         return out.toString()
     }
 
+    /**
+     * Cümlede vurgusuz okunan küçük kelimeler (edat, olumsuzluk, ek): "не думал" → "ni dUmal". Tek başına
+     * ("Не!") vurgulu kalır.
+     */
+    private val unstressed = setOf(
+        "не", "на", "по", "за", "из", "от", "до", "со", "ко", "во", "об", "обо", "под", "при", "над", "без",
+        "бы", "же", "ли", "для",
+    )
+
+    private val token = Regex("[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*")
+
     /** Bütün metni çevirir; noktalama ve boşluklar korunur. */
-    fun text(t: String, stressOf: (String) -> Int = { -1 }): String =
-        Regex("[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*").replace(t) { word(it.value, stressOf(it.value)) }
+    fun text(t: String, stressOf: (String) -> Int = { -1 }): String {
+        val several = token.findAll(t).count() > 1
+        return token.replace(t) { m ->
+            var w = m.value
+            // OCR satır sonunda bölünen kelime ("заключа-ется"): birleşik hali sözlükte vurgulu biliniyorsa birleştir
+            if ('-' in w) w.replace("-", "").let { joined -> if (stressOf(joined) >= 0) w = joined }
+            if (several && w.lowercase() in unstressed) word(w, Phonetics.UNSTRESSED) else word(w, stressOf(w))
+        }
+    }
 }
